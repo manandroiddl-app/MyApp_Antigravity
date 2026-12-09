@@ -1,0 +1,5 @@
+{
+  "name": "myapp-team",
+  "displayName": "MyApp Revamp Sub-Agents",
+  "description": "Dedicated child agents (common, weather, trafficnews, transit) for revamping the LifeApp Android project."
+}
