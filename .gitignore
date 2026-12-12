@@ -1,0 +1,33 @@
+# Gradle & Kotlin build caches/outputs
+.gradle/
+.kotlin/
+build/
+**/build/
+*.log
+*.hprof
+
+# Built Android binaries
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Machine-specific Android SDK / NDK paths
+local.properties
+.cxx/
+
+# Android Studio / IntelliJ IDE files
+*.iml
+.idea/
+captures/
+
+# Signing secrets (keep app/debug.keystore tracked as required by app/build.gradle.kts & build-apk.yml)
+*.jks
+*.keystore
+!app/debug.keystore
+keystore.properties
+
+# OS files
+.DS_Store
+Thumbs.db
+Desktop.ini
