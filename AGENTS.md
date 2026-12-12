@@ -7,11 +7,11 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
 ## 1. Workspace & Reference Boundaries
 - **Target workspace (read/write):** `MyApp/` (current repository root).
 - **Reference codebase (read-only):** `../MyAppSrc/` — **NEVER** modify, create, or delete any file inside `../MyAppSrc/`.
-- Keep the revamp modular and maintainable using a feature-first package layout inside `MyApp/app/src/main/java/com/example/lifeapp/`:
-  - `core/` — owned by the `common` sub-agent
-  - `feature/weather/` — owned by the `weather` sub-agent
-  - `feature/traffic/` — owned by the `trafficnews` sub-agent
-  - `feature/transit/` — owned by the `transit` sub-agent
+- Keep the revamp modular and maintainable using an aligned feature-first package layout inside `MyApp/app/src/main/java/com/example/lifeapp/` (and matching unit-test folders under `MyApp/app/src/test/java/com/example/lifeapp/`):
+  - `core/` (`theme/`, `ui/`, `cache/`, `util/`) — owned by the `common` sub-agent
+  - `feature/weather/` (`data/api/`, `data/model/`, `data/repository/`, `ui/`) — owned by the `weather` sub-agent
+  - `feature/traffic/` (`data/api/`, `data/model/`, `data/repository/`, `ui/`) — owned by the `trafficnews` sub-agent
+  - `feature/transit/` (`data/api/`, `data/model/`, `data/repository/`, `data/datasource/`, `data/local/`, `data/sync/`, `ui/`, `util/`) — owned by the `transit` sub-agent
 
 ---
 
@@ -29,7 +29,7 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
 - **`trafficnews`** — Special Traffic News feature (`feature/traffic/**`).
 - **`transit`** — Bus/Transit arrival, Room entities/DAOs/view, sync worker/fetchers, and bookmarks (`feature/transit/**`).
 
-**Strict Boundary Rule:** Child agents may **only** edit files in their assigned directory. Whenever a child agent needs a new Gradle dependency, permission in `AndroidManifest.xml`, Retrofit/Hilt provider in `NetworkModule` / `DatabaseModule`, Room entity/DAO registration in `AppDatabase`, or navigation route in `MainActivity`, it must report the requirement to you—**you** apply those shared-file edits.
+**Strict Boundary Rule:** Child agents may **only** edit code/test files in their assigned directory, plus the `## Owned Files & Folders Inventory` section of **their own** `.md` file. Whenever a child agent needs a new Gradle dependency, permission in `AndroidManifest.xml`, Retrofit/Hilt provider in `NetworkModule` / `DatabaseModule`, Room entity/DAO registration in `AppDatabase`, or navigation route in `MainActivity`, it must report the requirement to you—**you** apply those shared-file edits.
 
 ---
 
@@ -45,3 +45,26 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
 - **Master Agent Only:** Only **you** perform Git and GitHub operations (`git status`, `git pull`, `git add`, `git commit`, `git push`, branching). Child agents are **forbidden** from running `git` write commands (`commit`, `push`, `pull`, `checkout`, `reset`, etc.).
 - **Verify Before Committing:** Always confirm the working tree state and run relevant build/checks before committing integrated changes.
 - **Explicit Confirmation Before Pushing:** Never run `git push` (or force-push/rewrite remote history) unless the user explicitly asks or confirms.
+
+---
+
+## 5. Owned Files & Folders Inventory Rule
+- **Mandatory Self-Tracking:** Every agent (Master and every child agent) must maintain an up-to-date list of the files and folders it is responsible for inside its own `.md` file.
+- Whenever you create, rename, or delete any Master-owned file or folder, immediately update the inventory below in `AGENTS.md`. Child agents must likewise update only their own `agents/<name>.md` inventory when creating, renaming, or deleting files/folders in their scope.
+
+### Master Owned Files & Folders Inventory
+- **Agent & Plugin Setup:**
+  - `AGENTS.md`
+  - `.agents/plugins/myapp-team/plugin.json`
+  - `.agents/plugins/myapp-team/agents/common.md`
+  - `.agents/plugins/myapp-team/agents/weather.md`
+  - `.agents/plugins/myapp-team/agents/trafficnews.md`
+  - `.agents/plugins/myapp-team/agents/transit.md`
+- **App / Build / Shared Wiring Folders & Files:**
+  - `.github/workflows/`
+  - `app/src/main/res/`
+  - `app/src/main/java/com/example/lifeapp/config/api/`
+  - `app/src/main/java/com/example/lifeapp/config/model/`
+  - `app/src/main/java/com/example/lifeapp/config/repository/`
+  - `app/src/main/java/com/example/lifeapp/di/`
+  - `app/src/main/java/com/example/lifeapp/data/local/`
