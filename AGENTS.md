@@ -70,8 +70,12 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
   - `app/debug.keystore`
   - `app/src/main/AndroidManifest.xml`
   - `app/src/main/res/`
-  - `app/src/main/java/com/example/lifeapp/config/api/`
-  - `app/src/main/java/com/example/lifeapp/config/model/`
-  - `app/src/main/java/com/example/lifeapp/config/repository/`
-  - `app/src/main/java/com/example/lifeapp/di/`
-  - `app/src/main/java/com/example/lifeapp/data/local/`
+  - `config.json`
+  - `app/src/main/java/com/example/lifeapp/LifeApplication.kt`
+  - `app/src/main/java/com/example/lifeapp/MainActivity.kt`
+  - `app/src/main/java/com/example/lifeapp/config/api/AppConfigApiService.kt`
+  - `app/src/main/java/com/example/lifeapp/config/model/AppConfigModels.kt`
+  - `app/src/main/java/com/example/lifeapp/config/repository/AppConfigRepository.kt`
+  - `app/src/main/java/com/example/lifeapp/di/NetworkModule.kt`
+  - `app/src/main/java/com/example/lifeapp/di/DatabaseModule.kt`
+  - `app/src/main/java/com/example/lifeapp/data/local/AppDatabase.kt`

@@ -40,4 +40,7 @@ You are the **Common / Core Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/core/cache/`
   - `app/src/main/java/com/example/lifeapp/core/util/`
   - `app/src/test/java/com/example/lifeapp/core/`
-- **Files:** *(None created yet — awaiting Phase 1)*
+- **Files:**
+  - `app/src/main/java/com/example/lifeapp/core/theme/Theme.kt`
+  - `app/src/main/java/com/example/lifeapp/core/cache/GenericCacheEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/core/util/DbExportHelper.kt`
