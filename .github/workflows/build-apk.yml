@@ -11,6 +11,9 @@ jobs:
       contents: write # 賦予 GitHub Actions 寫入/Commit 檔案回 repository 的權限
 
     steps:
+      - name: Configure Git for SHA-256
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
