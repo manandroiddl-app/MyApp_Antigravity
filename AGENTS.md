@@ -61,7 +61,13 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
   - `.agents/plugins/myapp-team/agents/trafficnews.md`
   - `.agents/plugins/myapp-team/agents/transit.md`
 - **App / Build / Shared Wiring Folders & Files:**
-  - `.github/workflows/`
+  - `.github/workflows/build-apk.yml`
+  - `build.gradle.kts`
+  - `settings.gradle.kts`
+  - `gradle.properties`
+  - `app/build.gradle.kts`
+  - `app/debug.keystore`
+  - `app/src/main/AndroidManifest.xml`
   - `app/src/main/res/`
   - `app/src/main/java/com/example/lifeapp/config/api/`
   - `app/src/main/java/com/example/lifeapp/config/model/`
