@@ -9,15 +9,35 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -31,7 +51,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import com.example.lifeapp.config.repository.AppConfigRepository
-import com.example.lifeapp.core.theme.*
+import com.example.lifeapp.core.theme.BackgroundLight
+import com.example.lifeapp.core.theme.LifeAppTheme
+import com.example.lifeapp.core.theme.PrimaryDarkBlue
+import com.example.lifeapp.core.theme.PrimaryLightBlue
+import com.example.lifeapp.core.theme.TextDark
+import com.example.lifeapp.core.theme.TextGray
+import com.example.lifeapp.core.ui.StandardScreenScaffold
+import com.example.lifeapp.core.ui.StandardScreenUiConfig
+import com.example.lifeapp.core.util.DateTimeUtils
 import com.example.lifeapp.core.util.DbExportHelper
 import com.example.lifeapp.data.local.AppDatabase
 import dagger.hilt.android.AndroidEntryPoint
@@ -39,7 +67,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class Screen(val title: String, val isReady: Boolean) {
-    HUB("大目錄", isReady = true),
+    HUB("生活大目錄", isReady = true),
     WEATHER("香港天氣", isReady = false),
     TRAFFIC("特別交通消息", isReady = false),
     BUS_SEARCH("巴士/交通到站", isReady = false)
@@ -65,7 +93,10 @@ class MainActivity : ComponentActivity() {
                 SideEffect {
                     val window = (view.context as Activity).window
                     window.statusBarColor = android.graphics.Color.TRANSPARENT
-                    WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = true
+                        isAppearanceLightNavigationBars = true
+                    }
                 }
             }
 
@@ -89,56 +120,59 @@ fun MainAppLayout(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val isConfigRefreshing by appConfigRepository.isRefreshing.collectAsState()
+    val configLastUpdated by appConfigRepository.lastUpdatedTime.collectAsState()
+
+    // Allows active sub-apps/sub-pages to publish their own title, trailingInfo, isRefreshing, and onRefresh
+    var customUiConfig by remember(currentScreen) { mutableStateOf<StandardScreenUiConfig?>(null) }
 
     LaunchedEffect(Unit) {
         appConfigRepository.loadRemoteConfig()
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        bottomBar = {
-            BottomNavControl(
-                currentScreen = currentScreen,
-                isRefreshing = isConfigRefreshing,
-                onBackToHub = { currentScreen = Screen.HUB },
-                onRefresh = {
-                    scope.launch {
-                        when (currentScreen) {
-                            Screen.HUB -> {
-                                appConfigRepository.loadRemoteConfig()
-                                Toast.makeText(context, "已從 GitHub 重新載入設定", Toast.LENGTH_SHORT).show()
-                            }
-                            Screen.WEATHER,
-                            Screen.TRAFFIC,
-                            Screen.BUS_SEARCH -> {
-                                Toast.makeText(context, "此功能開發中，暫未啟用", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
+    val activeUiConfig = when (currentScreen) {
+        Screen.HUB -> StandardScreenUiConfig(
+            title = Screen.HUB.title,
+            trailingInfo = configLastUpdated?.let(DateTimeUtils::formatRefreshLabel),
+            isRefreshing = isConfigRefreshing,
+            onRefresh = {
+                scope.launch {
+                    appConfigRepository.loadRemoteConfig()
+                    Toast.makeText(context, "已從 GitHub 重新載入設定", Toast.LENGTH_SHORT).show()
                 }
-            )
-        },
+            }
+        )
+        Screen.WEATHER,
+        Screen.TRAFFIC,
+        Screen.BUS_SEARCH -> customUiConfig ?: StandardScreenUiConfig(
+            title = currentScreen.title,
+            trailingInfo = null,
+            isRefreshing = false,
+            onRefresh = {
+                Toast.makeText(context, "此功能開發中，暫未啟用", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    StandardScreenScaffold(
+        title = activeUiConfig.title,
+        trailingInfo = activeUiConfig.trailingInfo,
+        isRefreshing = activeUiConfig.isRefreshing,
+        onRefresh = activeUiConfig.onRefresh,
+        onNavigateToHub = { currentScreen = Screen.HUB },
         containerColor = BackgroundLight
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            Crossfade(targetState = currentScreen, label = "ScreenTransition") { screen ->
-                when (screen) {
-                    Screen.HUB -> HubScreen(
-                        onNavigate = { target -> currentScreen = target },
-                        appConfigRepository = appConfigRepository,
-                        appDatabase = appDatabase
-                    )
-                    Screen.WEATHER,
-                    Screen.TRAFFIC,
-                    Screen.BUS_SEARCH -> FeaturePlaceholderScreen(
-                        screen = screen,
-                        onBackToHub = { currentScreen = Screen.HUB }
-                    )
-                }
+    ) {
+        Crossfade(targetState = currentScreen, label = "ScreenTransition") { screen ->
+            when (screen) {
+                Screen.HUB -> HubScreen(
+                    onNavigate = { target -> currentScreen = target },
+                    appConfigRepository = appConfigRepository,
+                    appDatabase = appDatabase
+                )
+                Screen.WEATHER,
+                Screen.TRAFFIC,
+                Screen.BUS_SEARCH -> FeaturePlaceholderScreen(
+                    screen = screen
+                )
             }
         }
     }
@@ -185,8 +219,12 @@ fun HubScreen(
             }
         }
 
-        Text("生活大目錄", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = PrimaryDarkBlue)
-        Text("請選擇你想要查看的即時資訊", fontSize = 14.sp, color = TextGray, modifier = Modifier.padding(bottom = 20.dp))
+        Text(
+            text = "請選擇你想要查看的即時資訊",
+            fontSize = 14.sp,
+            color = TextGray,
+            modifier = Modifier.padding(bottom = 16.dp)
+        )
 
         config.hubScreen.cards.filter { it.enabled }.forEach { card ->
             val targetScreen = when (card.id.lowercase()) {
@@ -318,8 +356,7 @@ fun MenuCard(
 
 @Composable
 fun FeaturePlaceholderScreen(
-    screen: Screen,
-    onBackToHub: () -> Unit
+    screen: Screen
 ) {
     Box(
         modifier = Modifier
@@ -352,68 +389,6 @@ fun FeaturePlaceholderScreen(
                     color = TextGray,
                     textAlign = TextAlign.Center
                 )
-                Spacer(modifier = Modifier.height(20.dp))
-                Button(
-                    onClick = onBackToHub,
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryDarkBlue),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("返回大目錄", color = Color.White)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun BottomNavControl(
-    currentScreen: Screen,
-    isRefreshing: Boolean = false,
-    onBackToHub: () -> Unit,
-    onRefresh: () -> Unit
-) {
-    Surface(
-        color = Color.White,
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            OutlinedButton(
-                onClick = onRefresh,
-                enabled = !isRefreshing,
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                if (isRefreshing) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", modifier = Modifier.size(16.dp))
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(if (isRefreshing) "更新中..." else "重新整理", fontSize = 13.sp)
-            }
-
-            Text(
-                text = "📍 ${currentScreen.title}",
-                color = PrimaryDarkBlue,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Button(
-                onClick = onBackToHub,
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryDarkBlue),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text("🏠 返大目錄", color = Color.White, fontSize = 13.sp)
             }
         }
     }

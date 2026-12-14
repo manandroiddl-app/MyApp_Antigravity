@@ -1,0 +1,224 @@
+package com.example.lifeapp.core.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.lifeapp.core.theme.BackgroundLight
+import com.example.lifeapp.core.theme.PrimaryDarkBlue
+import com.example.lifeapp.core.theme.TextGray
+
+/**
+ * Per-screen or per-page state driving the standardized 3-part app layout:
+ * 1) [title] (top-left) and optional [trailingInfo] (top-right, e.g. `更新: yyyyMMdd HH:mm:ss`)
+ * 2) Screen body rendered inside the scaffold content area
+ * 3) Bottom bar refresh state ([isRefreshing]) and action ([onRefresh])
+ */
+@Immutable
+data class StandardScreenUiConfig(
+    val title: String,
+    val trailingInfo: String? = null,
+    val isRefreshing: Boolean = false,
+    val onRefresh: () -> Unit = {}
+)
+
+/**
+ * Standardized 3-part screen scaffold used across the entire app:
+ * 1) [StandardTopBar] — White surface with top-left title and optional top-right info
+ * 2) Screen body — Content slot
+ * 3) [StandardBottomBar] — Flat white bar with bottom-left Refresh button and bottom-right Hub button
+ */
+@Composable
+fun StandardScreenScaffold(
+    title: String,
+    trailingInfo: String? = null,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit,
+    onNavigateToHub: () -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = BackgroundLight,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            StandardTopBar(
+                title = title,
+                trailingInfo = trailingInfo
+            )
+        },
+        bottomBar = {
+            StandardBottomBar(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                onNavigateToHub = onNavigateToHub
+            )
+        },
+        containerColor = containerColor
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            content = content
+        )
+    }
+}
+
+/**
+ * Part 1: Standardized Screen Title bar.
+ * White surface without heavy border/shadow, PrimaryDarkBlue title on top-left,
+ * and optional additional info (e.g. `更新: yyyyMMdd HH:mm:ss`) on top-right.
+ */
+@Composable
+fun StandardTopBar(
+    title: String,
+    trailingInfo: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color.White,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = title,
+                color = PrimaryDarkBlue,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+
+            if (!trailingInfo.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = trailingInfo,
+                    color = TextGray,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Part 3: Standardized Bottom Navigation Bar.
+ * Flat white surface without an obvious border/shadow line between body and bar,
+ * with PrimaryDarkBlue + white-text buttons on bottom-left (Refresh) and bottom-right (大目錄).
+ */
+@Composable
+fun StandardBottomBar(
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit,
+    onNavigateToHub: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color.White,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Button(
+                onClick = onRefresh,
+                enabled = !isRefreshing,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PrimaryDarkBlue,
+                    contentColor = Color.White,
+                    disabledContainerColor = PrimaryDarkBlue.copy(alpha = 0.85f),
+                    disabledContentColor = Color.White
+                ),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "重新整理",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isRefreshing) "更新中..." else "重新整理",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            Button(
+                onClick = onNavigateToHub,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PrimaryDarkBlue,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "🏠 大目錄",
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}

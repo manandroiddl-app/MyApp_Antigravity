@@ -5,6 +5,7 @@ import com.example.lifeapp.config.model.AppConfig
 import com.example.lifeapp.config.model.GlobalAnnouncement
 import com.example.lifeapp.config.model.HubCardConfig
 import com.example.lifeapp.config.model.HubConfig
+import com.example.lifeapp.core.util.DateTimeUtils
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,9 @@ class AppConfigRepository @Inject constructor(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    private val _lastUpdatedTime = MutableStateFlow<String?>(null)
+    val lastUpdatedTime: StateFlow<String?> = _lastUpdatedTime.asStateFlow()
+
     suspend fun loadRemoteConfig() {
         withContext(Dispatchers.IO) {
             _isRefreshing.value = true
@@ -50,6 +54,7 @@ class AppConfigRepository @Inject constructor(
                 if (parsedConfig != null) {
                     // 複製物件強制產生新引用，觸發 StateFlow 重新發射
                     _appConfig.value = parsedConfig.copy()
+                    _lastUpdatedTime.value = DateTimeUtils.nowFormatted()
                 }
             }.onFailure { e ->
                 _appConfig.value = defaultConfig.copy(
