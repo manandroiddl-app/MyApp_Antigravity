@@ -27,7 +27,7 @@ class AppConfigRepository @Inject constructor(
         hubScreen = HubConfig(
             showDebugTools = true,
             cards = listOf(
-                HubCardConfig("weather", "香港天氣", "警告、特別提示、分區氣溫/濕度/UV及預報", "☀️", true, "即將推出"),
+                HubCardConfig("weather", "香港天氣", "警告、特別提示、分區氣溫/濕度/UV及預報", "☀️", true, null),
                 HubCardConfig("traffic", "交通消息", "特別交通預告及即時路況", "🚗", true, "即將推出"),
                 HubCardConfig("bus", "交通工具到站時間", "九巴 ETA 搜尋與 1 分鐘定時自動更新", "🚌", true, "即將推出")
             )

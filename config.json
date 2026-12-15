@@ -14,7 +14,7 @@
         "subtitle": "警告、特別提示、分區氣溫/濕度/UV及預報",
         "icon": "☀️",
         "enabled": true,
-        "badge": "即將推出"
+        "badge": null
       },
       {
         "id": "traffic",

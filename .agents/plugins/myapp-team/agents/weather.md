@@ -41,4 +41,9 @@ You are the **Weather Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/weather/data/repository/`
   - `app/src/main/java/com/example/lifeapp/feature/weather/ui/`
   - `app/src/test/java/com/example/lifeapp/feature/weather/`
-- **Files:** *(None created yet — awaiting Phase 1)*
+- **Files:**
+  - `app/src/main/java/com/example/lifeapp/feature/weather/data/api/HkoApiService.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/weather/data/model/WeatherModels.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/weather/data/repository/WeatherRepository.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/weather/ui/WeatherViewModel.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/weather/ui/WeatherScreen.kt`

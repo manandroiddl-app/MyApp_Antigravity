@@ -42,7 +42,11 @@ You are the **Common / Core Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/test/java/com/example/lifeapp/core/`
 - **Files:**
   - `app/src/main/java/com/example/lifeapp/core/theme/Theme.kt`
+  - `app/src/main/java/com/example/lifeapp/core/ui/CommonUiComponents.kt`
+  - `app/src/main/java/com/example/lifeapp/core/ui/OnLifecycleResume.kt`
   - `app/src/main/java/com/example/lifeapp/core/ui/StandardLayout.kt`
+  - `app/src/main/java/com/example/lifeapp/core/cache/BaseCacheRepository.kt`
   - `app/src/main/java/com/example/lifeapp/core/cache/GenericCacheEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/core/util/AutoRefreshDelegate.kt`
   - `app/src/main/java/com/example/lifeapp/core/util/DateTimeUtils.kt`
   - `app/src/main/java/com/example/lifeapp/core/util/DbExportHelper.kt`

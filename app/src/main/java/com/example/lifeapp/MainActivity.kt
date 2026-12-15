@@ -1,11 +1,10 @@
 package com.example.lifeapp
 
-import android.app.Activity
 import android.os.Bundle
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
@@ -32,7 +31,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,12 +44,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.lifeapp.config.repository.AppConfigRepository
 import com.example.lifeapp.core.theme.BackgroundLight
 import com.example.lifeapp.core.theme.LifeAppTheme
@@ -64,13 +61,15 @@ import com.example.lifeapp.core.ui.StandardScreenUiConfig
 import com.example.lifeapp.core.util.DateTimeUtils
 import com.example.lifeapp.core.util.DbExportHelper
 import com.example.lifeapp.data.local.AppDatabase
+import com.example.lifeapp.feature.weather.ui.WeatherScreen
+import com.example.lifeapp.feature.weather.ui.WeatherViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 enum class Screen(val title: String, val isReady: Boolean) {
     HUB("生活大目錄", isReady = true),
-    WEATHER("香港天氣", isReady = false),
+    WEATHER("香港天氣", isReady = true),
     TRAFFIC("特別交通消息", isReady = false),
     BUS_SEARCH("巴士/交通到站", isReady = false)
 }
@@ -99,20 +98,6 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            val view = LocalView.current
-            if (!view.isInEditMode) {
-                SideEffect {
-                    val window = (view.context as Activity).window
-                    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-                    window.statusBarColor = android.graphics.Color.TRANSPARENT
-                    window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                    WindowCompat.getInsetsController(window, view).apply {
-                        isAppearanceLightStatusBars = true
-                        isAppearanceLightNavigationBars = true
-                    }
-                }
-            }
-
             LifeAppTheme {
                 MainAppLayout(
                     appConfigRepository = appConfigRepository,
@@ -140,6 +125,10 @@ fun MainAppLayout(
 
     LaunchedEffect(Unit) {
         appConfigRepository.loadRemoteConfig()
+    }
+
+    BackHandler(enabled = currentScreen != Screen.HUB) {
+        currentScreen = Screen.HUB
     }
 
     val activeUiConfig = when (currentScreen) {
@@ -181,7 +170,17 @@ fun MainAppLayout(
                     appConfigRepository = appConfigRepository,
                     appDatabase = appDatabase
                 )
-                Screen.WEATHER,
+                Screen.WEATHER -> {
+                    val weatherViewModel: WeatherViewModel = hiltViewModel()
+                    WeatherScreen(
+                        viewModel = weatherViewModel,
+                        onUiConfigChange = { uiConfig ->
+                            if (currentScreen == Screen.WEATHER) {
+                                customUiConfig = uiConfig
+                            }
+                        }
+                    )
+                }
                 Screen.TRAFFIC,
                 Screen.BUS_SEARCH -> FeaturePlaceholderScreen(
                     screen = screen
@@ -255,9 +254,7 @@ fun HubScreen(
                 badge = if (isCardReady) card.badge else (card.badge ?: "即將推出"),
                 enabled = isCardReady,
                 onClick = {
-                    if (isCardReady && targetScreen != null) {
-                        onNavigate(targetScreen)
-                    }
+                    targetScreen?.takeIf { it.isReady }?.let(onNavigate)
                 }
             )
             Spacer(modifier = Modifier.height(12.dp))
