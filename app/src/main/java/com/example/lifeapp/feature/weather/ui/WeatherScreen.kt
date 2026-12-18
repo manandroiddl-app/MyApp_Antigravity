@@ -392,7 +392,8 @@ fun WeatherScreen(
                                         Text(
                                             text = "💧 ${forecast.forecastRh.minrh}% - ${forecast.forecastRh.maxrh}%",
                                             fontSize = 12.sp,
-                                            color = Color.Gray
+                                            fontWeight = FontWeight.Bold,
+                                            color = PrimaryDarkBlue
                                         )
                                     }
                                 }
