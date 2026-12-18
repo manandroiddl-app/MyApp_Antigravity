@@ -97,7 +97,7 @@ fun WeatherScreen(
     AutoRefreshLifecycleHandler(
         onStartRefresh = { viewModel.startAutoRefresh() },
         onStopRefresh = { viewModel.stopAutoRefresh() },
-        onResumeFetch = { viewModel.loadWeatherData(isSilent = false) }
+        onResumeFetch = { viewModel.onResumeRefresh() }
     )
 
     val isInitialLoading = uiState.isLoading && uiState.updateTime.isEmpty()

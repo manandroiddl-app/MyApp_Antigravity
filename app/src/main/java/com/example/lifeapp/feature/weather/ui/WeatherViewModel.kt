@@ -6,6 +6,7 @@ import com.example.lifeapp.core.util.AutoRefreshDelegate
 import com.example.lifeapp.feature.weather.data.model.WeatherUiState
 import com.example.lifeapp.feature.weather.data.repository.WeatherRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,13 +20,21 @@ class WeatherViewModel @Inject constructor(
     private val weatherRepository: WeatherRepository
 ) : ViewModel() {
 
+    companion object {
+        const val RESUME_COOLDOWN_MILLIS = 3000L
+    }
+
     private val _uiState = MutableStateFlow(WeatherUiState())
     val uiState: StateFlow<WeatherUiState> = _uiState.asStateFlow()
 
     private var fetchJob: Job? = null
+    private var isCurrentFetchSilent: Boolean = false
+    private var lastSuccessfulFetchTimeMs: Long = 0L
+
+    internal var clockMillis: () -> Long = { System.currentTimeMillis() }
 
     private val autoRefreshDelegate = AutoRefreshDelegate(viewModelScope) {
-        loadWeatherData(isSilent = true)
+        performAutoRefresh()
     }
 
     init {
@@ -37,11 +46,18 @@ class WeatherViewModel @Inject constructor(
             if (_uiState.value.updateTime.isEmpty()) {
                 val roomCache = weatherRepository.getWeatherCacheState()
                 if (roomCache != null) {
-                    _uiState.value = roomCache.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        isApparentTempMode = _uiState.value.isApparentTempMode
-                    )
+                    _uiState.update { current ->
+                        if (current.updateTime.isEmpty()) {
+                            roomCache.copy(
+                                isLoading = false,
+                                isRefreshing = current.isRefreshing,
+                                isApparentTempMode = current.isApparentTempMode,
+                                errorMessage = current.errorMessage
+                            )
+                        } else {
+                            current
+                        }
+                    }
                 }
             }
         }
@@ -55,9 +71,36 @@ class WeatherViewModel @Inject constructor(
         autoRefreshDelegate.stop()
     }
 
-    fun loadWeatherData(isSilent: Boolean = false) {
-        if (fetchJob?.isActive == true) return
+    fun onResumeRefresh(cooldownMillis: Long = RESUME_COOLDOWN_MILLIS) {
+        val now = clockMillis()
+        val hasFreshData = lastSuccessfulFetchTimeMs > 0L &&
+            _uiState.value.updateTime.isNotEmpty() &&
+            (now - lastSuccessfulFetchTimeMs) < cooldownMillis
+        if (hasFreshData) return
 
+        loadWeatherData(isSilent = false)
+    }
+
+    private suspend fun performAutoRefresh() {
+        loadWeatherData(isSilent = true)
+        fetchJob?.join()
+    }
+
+    fun loadWeatherData(isSilent: Boolean = false) {
+        if (fetchJob?.isActive == true) {
+            if (!isSilent && isCurrentFetchSilent) {
+                isCurrentFetchSilent = false
+                _uiState.update { current ->
+                    current.copy(
+                        isRefreshing = true,
+                        errorMessage = null
+                    )
+                }
+            }
+            return
+        }
+
+        isCurrentFetchSilent = isSilent
         fetchJob = viewModelScope.launch {
             _uiState.update { current ->
                 current.copy(
@@ -68,9 +111,11 @@ class WeatherViewModel @Inject constructor(
             }
 
             try {
-                val result = weatherRepository.fetchWeatherInfo()
+                val previousData = _uiState.value.takeIf { it.updateTime.isNotEmpty() }
+                val result = weatherRepository.fetchWeatherInfo(previousState = previousData)
 
                 if (result.updateTime.isNotEmpty()) {
+                    lastSuccessfulFetchTimeMs = clockMillis()
                     _uiState.update { current ->
                         result.copy(
                             isLoading = false,
@@ -87,6 +132,8 @@ class WeatherViewModel @Inject constructor(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { current ->
                     current.copy(

@@ -118,7 +118,7 @@ class WeatherRepository @Inject constructor(
         return loadFromCache()
     }
 
-    suspend fun fetchWeatherInfo(): WeatherUiState {
+    suspend fun fetchWeatherInfo(previousState: WeatherUiState? = null): WeatherUiState {
         return try {
             val rawRealtime = runCatching { hkoApiService.getRealtimeWeatherRaw() }.getOrNull()
             val rawToday = runCatching { hkoApiService.getTodayForecastRaw() }.getOrNull()
@@ -378,21 +378,73 @@ class WeatherRepository @Inject constructor(
                 } catch (e: Exception) { Log.e("WeatherRepo", "Nine day error", e) }
             }
 
+            val hasAnyWarningResponse = rawWarningSum != null || rawSwt != null || rawHsww != null
+            val resolvedWarnings = if (hasAnyWarningResponse || previousState == null) {
+                warnings
+            } else {
+                previousState.warningSummary
+            }
+            val resolvedDistrictTemps = if (rawRealtime != null || previousState == null) {
+                sortedDistricts
+            } else {
+                previousState.districtTemperatures
+            }
+            val resolvedDistrictRainfall = if (rawRealtime != null || previousState == null) {
+                sortedRainfall
+            } else {
+                previousState.districtRainfall
+            }
+            val resolvedUvInfo = if (rawRealtime != null || previousState == null) {
+                uvInfo
+            } else {
+                previousState.uvIndexInfo
+            }
+            val resolvedTodayForecast = if (rawToday != null || previousState == null) {
+                todayDesc.ifBlank { "本港地區天氣情況良好。" }
+            } else {
+                previousState.todayForecast
+            }
+            val resolvedGeneralSituation = if (rawToday != null || previousState == null) {
+                generalSituation
+            } else {
+                previousState.generalSituation
+            }
+            val resolvedOutlook = if (rawToday != null || previousState == null) {
+                outlook
+            } else {
+                previousState.outlook
+            }
+            val resolvedTcInfo = if (rawToday != null || previousState == null) {
+                tcInfo
+            } else {
+                previousState.tcInfo
+            }
+            val resolvedFireDanger = if (rawToday != null || previousState == null) {
+                fireDangerWarning
+            } else {
+                previousState.fireDangerWarning
+            }
+            val resolvedNineDayForecast = if (rawNineDay != null || previousState == null) {
+                forecastList
+            } else {
+                previousState.nineDayForecast
+            }
+
             val formattedTime = DateTimeUtils.nowFormatted()
 
             val newState = WeatherUiState(
                 isLoading = false,
                 isRefreshing = false,
-                warningSummary = warnings,
-                districtTemperatures = sortedDistricts,
-                districtRainfall = sortedRainfall,
-                uvIndexInfo = uvInfo,
-                todayForecast = todayDesc.ifBlank { "本港地區天氣情況良好。" },
-                generalSituation = generalSituation,
-                outlook = outlook,
-                tcInfo = tcInfo,
-                fireDangerWarning = fireDangerWarning,
-                nineDayForecast = forecastList,
+                warningSummary = resolvedWarnings,
+                districtTemperatures = resolvedDistrictTemps,
+                districtRainfall = resolvedDistrictRainfall,
+                uvIndexInfo = resolvedUvInfo,
+                todayForecast = resolvedTodayForecast,
+                generalSituation = resolvedGeneralSituation,
+                outlook = resolvedOutlook,
+                tcInfo = resolvedTcInfo,
+                fireDangerWarning = resolvedFireDanger,
+                nineDayForecast = resolvedNineDayForecast,
                 updateTime = formattedTime,
                 errorMessage = null
             )

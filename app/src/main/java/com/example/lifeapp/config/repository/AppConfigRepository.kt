@@ -45,28 +45,31 @@ class AppConfigRepository @Inject constructor(
 
     suspend fun loadRemoteConfig() {
         withContext(Dispatchers.IO) {
-            _isRefreshing.value = true
-            runCatching {
-                val cacheBustingUrl = "$rawConfigUrl?t=${System.currentTimeMillis()}"
-                val jsonObject = configApiService.getRemoteConfigRaw(cacheBustingUrl)
-                val parsedConfig = Gson().fromJson(jsonObject, AppConfig::class.java)
+            if (!_isRefreshing.compareAndSet(expect = false, update = true)) return@withContext
+            try {
+                runCatching {
+                    val cacheBustingUrl = "$rawConfigUrl?t=${System.currentTimeMillis()}"
+                    val jsonObject = configApiService.getRemoteConfigRaw(cacheBustingUrl)
+                    val parsedConfig = Gson().fromJson(jsonObject, AppConfig::class.java)
 
-                if (parsedConfig != null) {
-                    // 複製物件強制產生新引用，觸發 StateFlow 重新發射
-                    _appConfig.value = parsedConfig.copy()
-                    _lastUpdatedTime.value = DateTimeUtils.nowFormatted()
-                }
-            }.onFailure { e ->
-                _appConfig.value = defaultConfig.copy(
-                    globalAnnouncement = GlobalAnnouncement(
-                        enabled = true,
-                        title = "Remote Config 讀取失敗",
-                        message = "無法連接 GitHub，請檢查 rawConfigUrl 網址是否正確。錯誤: ${e.localizedMessage}",
-                        level = "warning"
+                    if (parsedConfig != null) {
+                        // 複製物件強制產生新引用，觸發 StateFlow 重新發射
+                        _appConfig.value = parsedConfig.copy()
+                        _lastUpdatedTime.value = DateTimeUtils.nowFormatted()
+                    }
+                }.onFailure { e ->
+                    _appConfig.value = _appConfig.value.copy(
+                        globalAnnouncement = GlobalAnnouncement(
+                            enabled = true,
+                            title = "Remote Config 讀取失敗",
+                            message = "無法連接 GitHub，請檢查 rawConfigUrl 網址是否正確。錯誤: ${e.localizedMessage}",
+                            level = "warning"
+                        )
                     )
-                )
+                }
+            } finally {
+                _isRefreshing.value = false
             }
-            _isRefreshing.value = false
         }
     }
 }
