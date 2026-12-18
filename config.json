@@ -22,7 +22,7 @@
         "subtitle": "特別交通預告及即時路況",
         "icon": "🚗",
         "enabled": true,
-        "badge": "即將推出"
+        "badge": null
       },
       {
         "id": "bus",

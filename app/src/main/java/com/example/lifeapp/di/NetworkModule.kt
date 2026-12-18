@@ -1,6 +1,7 @@
 package com.example.lifeapp.di
 
 import com.example.lifeapp.config.api.AppConfigApiService
+import com.example.lifeapp.feature.traffic.data.api.TdApiService
 import com.example.lifeapp.feature.weather.data.api.HkoApiService
 import dagger.Module
 import dagger.Provides
@@ -45,5 +46,11 @@ object NetworkModule {
     @Singleton
     fun provideHkoApiService(retrofit: Retrofit): HkoApiService {
         return retrofit.create(HkoApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideTdApiService(retrofit: Retrofit): TdApiService {
+        return retrofit.create(TdApiService::class.java)
     }
 }

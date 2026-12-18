@@ -41,4 +41,9 @@ You are the **Traffic News Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/traffic/data/repository/`
   - `app/src/main/java/com/example/lifeapp/feature/traffic/ui/`
   - `app/src/test/java/com/example/lifeapp/feature/traffic/`
-- **Files:** *(None created yet — awaiting Phase 1)*
+- **Files:**
+  - `app/src/main/java/com/example/lifeapp/feature/traffic/data/api/TdApiService.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/traffic/data/model/TrafficModels.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/traffic/data/repository/TrafficRepository.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/traffic/ui/TrafficViewModel.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/traffic/ui/TrafficScreen.kt`
