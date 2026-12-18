@@ -422,7 +422,7 @@ fun WeatherScreen(
                                     modifier = Modifier
                                         .size(52.dp)
                                         .background(
-                                            color = Color(0xFFE0F2FE),
+                                            color = PrimaryDarkBlue,
                                             shape = RoundedCornerShape(10.dp)
                                         )
                                         .padding(6.dp),
