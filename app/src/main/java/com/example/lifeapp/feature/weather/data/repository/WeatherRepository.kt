@@ -232,7 +232,7 @@ class WeatherRepository @Inject constructor(
                 }
 
                 val swtWarnings = mutableListOf<WeatherWarningItem>()
-                rawSwt.optObject()?.optArray("swt")?.let { swtArr ->
+                rawSwt.optObject()?.optArray("swt")?.also { swtArr ->
                     try {
                         val swtList = swtArr.mapNotNull { elem ->
                             elem.optObject()?.optString("desc")?.takeIf { it.isNotBlank() }
@@ -254,7 +254,7 @@ class WeatherRepository @Inject constructor(
                 }
 
                 val hswwWarnings = mutableListOf<WeatherWarningItem>()
-                rawHsww.optObject()?.optObject("hsww")?.let { hswwObj ->
+                rawHsww.optObject()?.optObject("hsww")?.also { hswwObj ->
                     try {
                         val actionCode = hswwObj.optString("actionCode")
                         val warningLevel = hswwObj.optString("warningLevel")
