@@ -45,13 +45,14 @@ class TrafficViewModel @Inject constructor(
         viewModelScope.launch {
             if (_uiState.value.updateTime.isEmpty()) {
                 val roomCache = repository.getTrafficCacheState()
-                if (roomCache != null) {
+                val cachedUpdateTime = roomCache?.updateTime.orEmpty()
+                if (roomCache != null && cachedUpdateTime.isNotEmpty()) {
                     _uiState.update { current ->
                         if (current.updateTime.isEmpty()) {
-                            roomCache.copy(
+                            current.copy(
                                 isLoading = false,
-                                isRefreshing = current.isRefreshing,
-                                errorMessage = current.errorMessage
+                                trafficNews = roomCache.trafficNews.orEmpty(),
+                                updateTime = cachedUpdateTime
                             )
                         } else {
                             current
@@ -114,16 +115,19 @@ class TrafficViewModel @Inject constructor(
 
                 if (result.updateTime.isNotEmpty()) {
                     lastSuccessfulFetchTimeMs = clockMillis()
-                    _uiState.value = result.copy(
-                        isLoading = false,
-                        isRefreshing = false
-                    )
+                    _uiState.update {
+                        result.copy(
+                            isLoading = false,
+                            isRefreshing = false
+                        )
+                    }
                 } else {
                     _uiState.update { current ->
+                        val shouldShowError = !isCurrentFetchSilent
                         current.copy(
                             isLoading = false,
                             isRefreshing = false,
-                            errorMessage = result.errorMessage
+                            errorMessage = if (shouldShowError) result.errorMessage else current.errorMessage
                         )
                     }
                 }
@@ -131,10 +135,14 @@ class TrafficViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { current ->
+                    val shouldShowError = !isCurrentFetchSilent
+                    val message = e.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?.let { "無法取得交通消息：$it" }
+                        ?: "無法取得交通消息，請檢查網絡連線。"
                     current.copy(
                         isLoading = false,
                         isRefreshing = false,
-                        errorMessage = "加載交通消息失敗: ${e.localizedMessage}"
+                        errorMessage = if (shouldShowError) message else current.errorMessage
                     )
                 }
             }

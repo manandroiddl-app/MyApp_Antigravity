@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -100,12 +101,26 @@ fun TrafficScreen(
                 )
             }
         } else {
+            val keyedNews = remember(uiState.trafficNews) {
+                val seenCounts = mutableMapOf<String, Int>()
+                uiState.trafficNews.map { item ->
+                    val baseKey = item.msgId?.takeIf { it.isNotBlank() }
+                        ?: "${item.referenceDate.orEmpty()}_${item.chinText.orEmpty().hashCode()}"
+                    val occurrence = seenCounts.getOrDefault(baseKey, 0)
+                    seenCounts[baseKey] = occurrence + 1
+                    val uniqueKey = if (occurrence == 0) baseKey else "${baseKey}_#$occurrence"
+                    uniqueKey to item
+                }
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(16.dp)
             ) {
-                items(uiState.trafficNews) { item ->
+                items(
+                    items = keyedNews,
+                    key = { (key, _) -> key }
+                ) { (_, item) ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = Color.White),
