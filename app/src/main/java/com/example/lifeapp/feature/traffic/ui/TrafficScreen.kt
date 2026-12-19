@@ -39,6 +39,61 @@ import com.example.lifeapp.core.ui.FullPageLoading
 import com.example.lifeapp.core.ui.StandardScreenUiConfig
 import com.example.lifeapp.core.util.DateTimeUtils
 
+private val LEADING_PERIOD_COLON_REGEX =
+    Regex("(上午|下午|AM|PM|am|pm)\\s*(\\d{1,2}):(\\d{2})(?::(\\d{2}))?")
+private val TRAILING_PERIOD_COLON_REGEX =
+    Regex("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?\\s*(上午|下午|AM|PM|am|pm)")
+private val CHINESE_PERIOD_HOUR_MIN_REGEX =
+    Regex("(上午|下午)\\s*(\\d{1,2})時(\\d{1,2})分")
+
+private fun to24Hour(hour: Int, period: String): Int {
+    if (hour !in 1..12) return hour
+    val isPm = period == "下午" || period.equals("PM", ignoreCase = true)
+    return when {
+        isPm && hour < 12 -> hour + 12
+        !isPm && hour == 12 -> 0
+        else -> hour
+    }
+}
+
+internal fun formatTrafficTimeTo24Hour(raw: String): String {
+    if (raw.isBlank()) return raw
+
+    if (LEADING_PERIOD_COLON_REGEX.containsMatchIn(raw)) {
+        return LEADING_PERIOD_COLON_REGEX.replace(raw) { match ->
+            val period = match.groupValues[1]
+            val hour = match.groupValues[2].toIntOrNull() ?: return@replace match.value
+            val minute = match.groupValues[3]
+            val second = match.groupValues[4]
+            val hour24 = to24Hour(hour, period).toString().padStart(2, '0')
+            if (second.isNotEmpty()) "$hour24:$minute:$second" else "$hour24:$minute"
+        }
+    }
+
+    if (TRAILING_PERIOD_COLON_REGEX.containsMatchIn(raw)) {
+        return TRAILING_PERIOD_COLON_REGEX.replace(raw) { match ->
+            val hour = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+            val minute = match.groupValues[2]
+            val second = match.groupValues[3]
+            val period = match.groupValues[4]
+            val hour24 = to24Hour(hour, period).toString().padStart(2, '0')
+            if (second.isNotEmpty()) "$hour24:$minute:$second" else "$hour24:$minute"
+        }
+    }
+
+    if (CHINESE_PERIOD_HOUR_MIN_REGEX.containsMatchIn(raw)) {
+        return CHINESE_PERIOD_HOUR_MIN_REGEX.replace(raw) { match ->
+            val period = match.groupValues[1]
+            val hour = match.groupValues[2].toIntOrNull() ?: return@replace match.value
+            val minute = match.groupValues[3].padStart(2, '0')
+            val hour24 = to24Hour(hour, period).toString().padStart(2, '0')
+            "$hour24:$minute"
+        }
+    }
+
+    return raw
+}
+
 @Composable
 fun TrafficScreen(
     viewModel: TrafficViewModel,
@@ -131,7 +186,7 @@ fun TrafficScreen(
                             item.referenceDate?.let { date ->
                                 if (date.isNotBlank()) {
                                     Text(
-                                        text = "⏱️ $date",
+                                        text = "⏱️ ${formatTrafficTimeTo24Hour(date)}",
                                         fontSize = 12.sp,
                                         color = PrimaryDarkBlue,
                                         fontWeight = FontWeight.Bold
