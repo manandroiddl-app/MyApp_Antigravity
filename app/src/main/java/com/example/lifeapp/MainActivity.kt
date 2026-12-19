@@ -50,12 +50,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.lifeapp.config.repository.AppConfigRepository
+import com.example.lifeapp.config.repository.ConfigLoadResult
 import com.example.lifeapp.core.theme.BackgroundLight
 import com.example.lifeapp.core.theme.LifeAppTheme
 import com.example.lifeapp.core.theme.PrimaryDarkBlue
 import com.example.lifeapp.core.theme.PrimaryLightBlue
 import com.example.lifeapp.core.theme.TextDark
 import com.example.lifeapp.core.theme.TextGray
+import com.example.lifeapp.core.theme.WarningRed
 import com.example.lifeapp.core.ui.StandardScreenScaffold
 import com.example.lifeapp.core.ui.StandardScreenUiConfig
 import com.example.lifeapp.core.util.DateTimeUtils
@@ -140,8 +142,19 @@ fun MainAppLayout(
             isRefreshing = isConfigRefreshing,
             onRefresh = {
                 scope.launch {
-                    appConfigRepository.loadRemoteConfig()
-                    Toast.makeText(context, "已從 GitHub 重新載入設定", Toast.LENGTH_SHORT).show()
+                    when (val result = appConfigRepository.loadRemoteConfig()) {
+                        ConfigLoadResult.Success -> {
+                            Toast.makeText(context, "已從 GitHub 重新載入設定", Toast.LENGTH_SHORT).show()
+                        }
+                        is ConfigLoadResult.Failure -> {
+                            Toast.makeText(
+                                context,
+                                "設定重新載入失敗：${result.message}",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        ConfigLoadResult.AlreadyRefreshing -> Unit
+                    }
                 }
             }
         )
@@ -209,6 +222,7 @@ fun HubScreen(
     appDatabase: AppDatabase
 ) {
     val config by appConfigRepository.appConfig.collectAsState()
+    val configError by appConfigRepository.errorMessage.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var isExporting by remember { mutableStateOf(false) }
@@ -219,21 +233,44 @@ fun HubScreen(
             .padding(16.dp)
             .verticalScroll(rememberScrollState())
     ) {
+        configError?.let { errorMsg ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF8E1))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "⚠️ Remote Config 讀取失敗",
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFE65100),
+                        fontSize = 15.sp
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(text = errorMsg, fontSize = 13.sp, color = Color.DarkGray)
+                }
+            }
+        }
+
         config.globalAnnouncement?.let { announcement ->
             if (announcement.enabled) {
+                val (containerColor, titleColor, prefix) = when (announcement.level.lowercase()) {
+                    "danger" -> Triple(Color(0xFFFFEBEE), WarningRed, "🚨")
+                    "warning" -> Triple(Color(0xFFFFF3E0), Color(0xFFE65100), "⚠️")
+                    else -> Triple(PrimaryLightBlue, PrimaryDarkBlue, "📢")
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (announcement.level == "warning") Color(0xFFFFEBEE) else Color(0xFFE3F2FD)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = containerColor)
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(
-                            text = "📢 ${announcement.title}",
+                            text = "$prefix ${announcement.title}",
                             fontWeight = FontWeight.Bold,
-                            color = if (announcement.level == "warning") Color.Red else PrimaryDarkBlue,
+                            color = titleColor,
                             fontSize = 15.sp
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -292,9 +329,15 @@ fun HubScreen(
                         onClick = {
                             isExporting = true
                             scope.launch {
-                                val result = DbExportHelper.exportDatabaseToExternalStorage(context, appDatabase)
-                                Toast.makeText(context, result, Toast.LENGTH_LONG).show()
-                                isExporting = false
+                                try {
+                                    val result = DbExportHelper.exportDatabaseToExternalStorage(
+                                        context.applicationContext,
+                                        appDatabase
+                                    )
+                                    Toast.makeText(context, result, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isExporting = false
+                                }
                             }
                         },
                         enabled = !isExporting,

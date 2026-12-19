@@ -67,6 +67,7 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
   - `settings.gradle.kts`
   - `gradle.properties`
   - `app/build.gradle.kts`
+  - `app/proguard-rules.pro`
   - `app/debug.keystore`
   - `app/src/main/AndroidManifest.xml`
   - `app/src/main/res/`

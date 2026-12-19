@@ -2,24 +2,47 @@ package com.example.lifeapp.core.cache
 
 import android.util.Log
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.lang.reflect.Type
 
 /**
  * Shared Room-backed JSON cache base repository for feature repositories.
  */
-abstract class BaseCacheRepository<T>(
+abstract class BaseCacheRepository<T> private constructor(
     private val genericCacheDao: GenericCacheDao,
     private val gson: Gson,
     private val cacheKey: String,
-    private val clazz: Class<T>
+    private val type: Type,
+    @Suppress("UNUSED_PARAMETER") marker: Unit
 ) {
+    protected constructor(
+        genericCacheDao: GenericCacheDao,
+        gson: Gson,
+        cacheKey: String,
+        clazz: Class<T>
+    ) : this(genericCacheDao, gson, cacheKey, clazz, Unit)
+
+    protected constructor(
+        genericCacheDao: GenericCacheDao,
+        gson: Gson,
+        cacheKey: String,
+        type: Type
+    ) : this(genericCacheDao, gson, cacheKey, type, Unit)
+
     suspend fun loadFromCache(): T? {
         return try {
             val entity = genericCacheDao.getCache(cacheKey)
             if (entity != null && entity.jsonContent.isNotBlank()) {
-                gson.fromJson(entity.jsonContent, clazz)
+                withContext(Dispatchers.Default) {
+                    gson.fromJson<T>(entity.jsonContent, type)
+                }
             } else {
                 null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("BaseCacheRepo", "Error reading cache for key: $cacheKey", e)
             null
@@ -28,10 +51,14 @@ abstract class BaseCacheRepository<T>(
 
     suspend fun saveToCache(data: T) {
         try {
-            val jsonStr = gson.toJson(data)
+            val jsonStr = withContext(Dispatchers.Default) {
+                gson.toJson(data, type)
+            }
             genericCacheDao.saveCache(
                 GenericCacheEntity(cacheKey = cacheKey, jsonContent = jsonStr)
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("BaseCacheRepo", "Error saving cache for key: $cacheKey", e)
         }
