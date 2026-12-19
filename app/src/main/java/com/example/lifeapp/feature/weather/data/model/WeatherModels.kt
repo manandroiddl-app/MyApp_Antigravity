@@ -1,6 +1,22 @@
 package com.example.lifeapp.feature.weather.data.model
 
-// 1. UI 狀態模型
+// 1. Persisted Room JSON cache model (keeps legacy field names for backward compatibility)
+data class WeatherCacheState(
+    val updateTime: String? = "",
+    val todayForecast: String? = "",
+    val generalSituation: String? = "",
+    val outlook: String? = "",
+    val tcInfo: String? = "",
+    val fireDangerWarning: String? = "",
+    val warningSummary: List<WeatherWarningItem>? = emptyList(),
+    val districtTemperatures: List<DistrictTemperature>? = emptyList(),
+    val districtRainfall: List<DistrictRainfall>? = emptyList(),
+    val humidityValue: Int? = null,
+    val uvIndexInfo: UvIndexInfo? = null,
+    val nineDayForecast: List<NineDayForecastItem>? = emptyList()
+)
+
+// 2. UI 狀態模型
 data class WeatherUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -13,20 +29,35 @@ data class WeatherUiState(
     val warningSummary: List<WeatherWarningItem> = emptyList(),
     val districtTemperatures: List<DistrictTemperature> = emptyList(),
     val districtRainfall: List<DistrictRainfall> = emptyList(),
+    val humidityValue: Int? = null,
     val uvIndexInfo: UvIndexInfo? = null,
     val nineDayForecast: List<NineDayForecastItem> = emptyList(),
     val isApparentTempMode: Boolean = false,
     val errorMessage: String? = null
 )
 
-// 2. 天氣警告項目 (支援聚合多條提示)
+// 3. 天氣警告項目 (支援聚合多條提示)
 data class WeatherWarningItem(
     val code: String = "",
     val name: String = "",
     val details: String = "",
-    val detailsList: List<String> = emptyList()
+    val detailsList: List<String> = emptyList(),
+    val source: String = ""
 ) {
+    companion object {
+        const val SOURCE_WARNSUM = "WARNSUM"
+        const val SOURCE_SWT = "SWT"
+        const val SOURCE_HSWW = "HSWW"
+    }
+
     fun isTcPre8(): Boolean = code == "WTCPRE8"
+
+    fun resolvedSource(): String = when {
+        source.isNotBlank() -> source
+        code == "SWT" -> SOURCE_SWT
+        code.startsWith("WHSWW_") -> SOURCE_HSWW
+        else -> SOURCE_WARNSUM
+    }
 
     fun getIconUrl(): String? {
         return when (code) {

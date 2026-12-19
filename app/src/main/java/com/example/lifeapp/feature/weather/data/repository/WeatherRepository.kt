@@ -11,24 +11,35 @@ import com.example.lifeapp.feature.weather.data.model.ForecastRhRange
 import com.example.lifeapp.feature.weather.data.model.ForecastVal
 import com.example.lifeapp.feature.weather.data.model.NineDayForecastItem
 import com.example.lifeapp.feature.weather.data.model.UvIndexInfo
+import com.example.lifeapp.feature.weather.data.model.WeatherCacheState
 import com.example.lifeapp.feature.weather.data.model.WeatherUiState
 import com.example.lifeapp.feature.weather.data.model.WeatherWarningItem
 import com.google.gson.Gson
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.exp
+import kotlin.math.roundToInt
 
 @Singleton
 class WeatherRepository @Inject constructor(
     private val hkoApiService: HkoApiService,
     genericCacheDao: GenericCacheDao,
     gson: Gson
-) : BaseCacheRepository<WeatherUiState>(
+) : BaseCacheRepository<WeatherCacheState>(
     genericCacheDao = genericCacheDao,
     gson = gson,
     cacheKey = "WEATHER_UI_CACHE",
-    clazz = WeatherUiState::class.java
+    clazz = WeatherCacheState::class.java
 ) {
     private val nameMap = mapOf(
         "香港天文台" to "Hong Kong Observatory",
@@ -114,369 +125,455 @@ class WeatherRepository @Inject constructor(
         "啟德跑道公園" to listOf("啟德跑道公園", "啟德")
     )
 
-    suspend fun getWeatherCacheState(): WeatherUiState? {
-        return loadFromCache()
+    private val highAltitudeStations = setOf("大帽山", "大老山", "昂坪")
+
+    internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+    suspend fun getWeatherCacheState(): WeatherCacheState? = withContext(ioDispatcher) {
+        loadFromCache()
     }
 
-    suspend fun fetchWeatherInfo(previousState: WeatherUiState? = null): WeatherUiState {
-        return try {
-            val rawRealtime = runCatching { hkoApiService.getRealtimeWeatherRaw() }.getOrNull()
-            val rawToday = runCatching { hkoApiService.getTodayForecastRaw() }.getOrNull()
-            val rawNineDay = runCatching { hkoApiService.getNineDayForecastRaw() }.getOrNull()
-            val rawWarningSum = runCatching { hkoApiService.getWarningSummaryRaw() }.getOrNull()
-            val rawWarningDetail = runCatching { hkoApiService.getWarningInfoRaw() }.getOrNull()
-            val rawSwt = runCatching { hkoApiService.getSpecialWeatherTipsRaw() }.getOrNull()
-            val rawHsww = runCatching { hkoApiService.getHeatStressWarningRaw() }.getOrNull()
-            val rawWindCsv = runCatching { hkoApiService.getRegionalWindCsv().string() }.getOrNull()
+    suspend fun fetchWeatherInfo(previousState: WeatherUiState? = null): WeatherUiState =
+        withContext(ioDispatcher) {
+            try {
+                val (
+                    rawRealtime,
+                    rawToday,
+                    rawNineDay,
+                    rawWarningSum,
+                    rawWarningDetail,
+                    rawSwt,
+                    rawHsww,
+                    rawWindCsv
+                ) = coroutineScope {
+                    val realtimeDeferred = async { safeCall("rhrread") { hkoApiService.getRealtimeWeatherRaw() } }
+                    val todayDeferred = async { safeCall("flw") { hkoApiService.getTodayForecastRaw() } }
+                    val nineDayDeferred = async { safeCall("fnd") { hkoApiService.getNineDayForecastRaw() } }
+                    val warningSumDeferred = async { safeCall("warnsum") { hkoApiService.getWarningSummaryRaw() } }
+                    val warningDetailDeferred = async { safeCall("warningInfo") { hkoApiService.getWarningInfoRaw() } }
+                    val swtDeferred = async { safeCall("swt") { hkoApiService.getSpecialWeatherTipsRaw() } }
+                    val hswwDeferred = async { safeCall("hsww") { hkoApiService.getHeatStressWarningRaw() } }
+                    val windCsvDeferred = async { safeCall("windCsv") { hkoApiService.getRegionalWindCsv().use { it.string() } } }
 
-            if (rawRealtime == null && rawToday == null && rawNineDay == null) {
-                return WeatherUiState(
-                    isLoading = false,
-                    errorMessage = "無法取得天氣資料，請檢查網絡連線。"
-                )
-            }
-
-            val windSpeedMap = parseWindCsv(rawWindCsv)
-
-            val detailsMap = mutableMapOf<String, String>()
-            if (rawWarningDetail?.isJsonObject == true && rawWarningDetail.asJsonObject.has("details")) {
-                try {
-                    rawWarningDetail.asJsonObject.getAsJsonArray("details").forEach { elem ->
-                        if (elem.isJsonObject) {
-                            val obj = elem.asJsonObject
-                            val code = if (obj.has("warningStatementCode")) obj.get("warningStatementCode").asString else ""
-                            val contents = if (obj.has("contents")) {
-                                val sb = StringBuilder()
-                                obj.getAsJsonArray("contents").forEach { sb.append(it.asString).append("\n\n") }
-                                sb.toString().trim()
-                            } else ""
-                            if (code.isNotBlank()) detailsMap[code] = contents
-                        }
-                    }
-                } catch (e: Exception) { Log.e("WeatherRepo", "Warning detail parse error", e) }
-            }
-
-            val warnings = mutableListOf<WeatherWarningItem>()
-
-            if (rawWarningSum?.isJsonObject == true) {
-                val warnObj = rawWarningSum.asJsonObject
-                warnObj.keySet().forEach { key ->
-                    try {
-                        val itemObj = warnObj.getAsJsonObject(key)
-                        val name = if (itemObj.has("name")) itemObj.get("name").asString else key
-                        val code = if (itemObj.has("code")) itemObj.get("code").asString else key
-                        val detail = detailsMap[code] ?: "特別天氣警告生效中，請留意最新廣播。"
-                        warnings.add(WeatherWarningItem(code = code, name = name, details = detail))
-                    } catch (e: Exception) { Log.e("WeatherRepo", "Warning sum parse error", e) }
+                    WeatherRawResponses(
+                        realtime = realtimeDeferred.await(),
+                        today = todayDeferred.await(),
+                        nineDay = nineDayDeferred.await(),
+                        warningSum = warningSumDeferred.await(),
+                        warningDetail = warningDetailDeferred.await(),
+                        swt = swtDeferred.await(),
+                        hsww = hswwDeferred.await(),
+                        windCsv = windCsvDeferred.await()
+                    )
                 }
-            }
 
-            if (rawSwt?.isJsonObject == true && rawSwt.asJsonObject.has("swt")) {
-                try {
-                    val swtList = mutableListOf<String>()
-                    rawSwt.asJsonObject.getAsJsonArray("swt").forEach { elem ->
-                        if (elem.isJsonObject) {
-                            val obj = elem.asJsonObject
-                            val desc = if (obj.has("desc")) obj.get("desc").asString else ""
-                            if (desc.isNotBlank()) {
-                                swtList.add(desc)
-                            }
-                        }
+                if (rawRealtime == null && rawToday == null && rawNineDay == null) {
+                    return@withContext WeatherUiState(
+                        isLoading = false,
+                        isRefreshing = false,
+                        errorMessage = "無法取得天氣資料，請檢查網絡連線。"
+                    )
+                }
+
+                val windSpeedMap = parseWindCsv(rawWindCsv)
+
+                val detailsMap = mutableMapOf<String, String>()
+                rawWarningDetail.optObject()?.optArray("details")?.forEach { elem ->
+                    try {
+                        val obj = elem.optObject() ?: return@forEach
+                        val code = obj.optString("warningStatementCode")
+                        val contentsArr = obj.optArray("contents")
+                        val contents = if (contentsArr != null) {
+                            buildString {
+                                contentsArr.forEach { contentElem ->
+                                    val line = contentElem.optString()
+                                    if (line.isNotBlank()) append(line).append("\n\n")
+                                }
+                            }.trim()
+                        } else ""
+                        if (code.isNotBlank()) detailsMap[code] = contents
+                    } catch (e: Exception) {
+                        Log.e("WeatherRepo", "Warning detail parse error", e)
                     }
-                    if (swtList.isNotEmpty()) {
-                        warnings.add(
-                            WeatherWarningItem(
-                                code = "SWT",
-                                name = "特別天氣提示",
-                                details = swtList.joinToString("\n\n---\n\n"),
-                                detailsList = swtList
+                }
+
+                val previousWarnings = previousState?.warningSummary.orEmpty()
+                val previousDetailsByCode = previousWarnings
+                    .filter { it.details.isNotBlank() }
+                    .associate { it.code to it.details }
+
+                val warnsumWarnings = mutableListOf<WeatherWarningItem>()
+                rawWarningSum.optObject()?.let { warnObj ->
+                    warnObj.keySet().forEach { key ->
+                        try {
+                            val itemObj = warnObj.optObject(key) ?: return@forEach
+                            val actionCode = itemObj.optString("actionCode")
+                            if (actionCode.equals("CANCEL", ignoreCase = true)) return@forEach
+
+                            val name = itemObj.optString("name").ifBlank { key }
+                            val code = itemObj.optString("code").ifBlank { key }
+                            if (code.equals("CANCEL", ignoreCase = true)) return@forEach
+
+                            val detail = detailsMap[code]
+                                ?: (if (rawWarningDetail == null) previousDetailsByCode[code] else null)
+                                ?: "特別天氣警告生效中，請留意最新廣播。"
+                            warnsumWarnings.add(
+                                WeatherWarningItem(
+                                    code = code,
+                                    name = name,
+                                    details = detail,
+                                    source = WeatherWarningItem.SOURCE_WARNSUM
+                                )
                             )
-                        )
+                        } catch (e: Exception) {
+                            Log.e("WeatherRepo", "Warning sum parse error", e)
+                        }
                     }
-                } catch (e: Exception) { Log.e("WeatherRepo", "SWT parse error", e) }
-            }
+                }
 
-            if (rawHsww?.isJsonObject == true && rawHsww.asJsonObject.has("hsww")) {
-                try {
-                    val hswwObj = rawHsww.asJsonObject.getAsJsonObject("hsww")
-                    val actionCode = if (hswwObj.has("actionCode")) hswwObj.get("actionCode").asString else ""
-                    val warningLevel = if (hswwObj.has("warningLevel")) hswwObj.get("warningLevel").asString else ""
-                    val issueTime = if (hswwObj.has("issueTime")) hswwObj.get("issueTime").asString else ""
-                    val apiDesc = if (hswwObj.has("desc")) hswwObj.get("desc").asString else ""
-
-                    if (actionCode != "CANCEL" && warningLevel.isNotBlank()) {
-                        val levelName = when (warningLevel.uppercase()) {
-                            "AMBER" -> "黃色工作暑熱警告"
-                            "RED" -> "紅色工作暑熱警告"
-                            "BLACK" -> "黑色工作暑熱警告"
-                            else -> "工作暑熱警告"
+                val swtWarnings = mutableListOf<WeatherWarningItem>()
+                rawSwt.optObject()?.optArray("swt")?.let { swtArr ->
+                    try {
+                        val swtList = swtArr.mapNotNull { elem ->
+                            elem.optObject()?.optString("desc")?.takeIf { it.isNotBlank() }
                         }
-                        val codeKey = "WHSWW_${warningLevel.uppercase()}"
-                        val detailMsg = apiDesc.ifBlank {
-                            "香港天文台在 $issueTime 發出 $levelName。\n\n暑熱警告表示本港工作或活動環境的暑熱壓力高，請採取適當的防暑措施，補充足夠水分，避免過度勞累。"
-                        }
-
-                        warnings.add(
-                            WeatherWarningItem(
-                                code = codeKey,
-                                name = levelName,
-                                details = detailMsg
+                        if (swtList.isNotEmpty()) {
+                            swtWarnings.add(
+                                WeatherWarningItem(
+                                    code = "SWT",
+                                    name = "特別天氣提示",
+                                    details = swtList.joinToString("\n\n---\n\n"),
+                                    detailsList = swtList,
+                                    source = WeatherWarningItem.SOURCE_SWT
+                                )
                             )
-                        )
-                    }
-                } catch (e: Exception) { Log.e("WeatherRepo", "HSWW parse error", e) }
-            }
-
-            val districtList = mutableListOf<DistrictTemperature>()
-            val rainfallList = mutableListOf<DistrictRainfall>()
-            var globalHumidity: Int? = null
-            var uvInfo: UvIndexInfo? = null
-
-            if (rawRealtime?.isJsonObject == true) {
-                val realObj = rawRealtime.asJsonObject
-
-                try {
-                    if (realObj.has("humidity") && realObj.getAsJsonObject("humidity").has("data")) {
-                        val humArr = realObj.getAsJsonObject("humidity").getAsJsonArray("data")
-                        if (humArr.size() > 0 && humArr.get(0).isJsonObject) {
-                            globalHumidity = humArr.get(0).asJsonObject.get("value")?.asInt
                         }
+                    } catch (e: Exception) {
+                        Log.e("WeatherRepo", "SWT parse error", e)
                     }
-                } catch (e: Exception) { Log.e("WeatherRepo", "Humidity error", e) }
+                }
 
-                try {
-                    if (realObj.has("uvindex") && realObj.getAsJsonObject("uvindex").has("data")) {
-                        val uvData = realObj.getAsJsonObject("uvindex").get("data")
-                        if (uvData.isJsonArray && uvData.asJsonArray.size() > 0) {
-                            val uObj = uvData.asJsonArray.get(0).asJsonObject
-                            val valStr = when {
-                                !uObj.has("value") -> "0"
-                                uObj.get("value").isJsonPrimitive -> uObj.get("value").asString
-                                else -> "0"
+                val hswwWarnings = mutableListOf<WeatherWarningItem>()
+                rawHsww.optObject()?.optObject("hsww")?.let { hswwObj ->
+                    try {
+                        val actionCode = hswwObj.optString("actionCode")
+                        val warningLevel = hswwObj.optString("warningLevel")
+                        val issueTime = hswwObj.optString("issueTime")
+                        val apiDesc = hswwObj.optString("desc")
+
+                        if (!actionCode.equals("CANCEL", ignoreCase = true) && warningLevel.isNotBlank()) {
+                            val upperLevel = warningLevel.uppercase(Locale.US)
+                            val levelName = when (upperLevel) {
+                                "AMBER" -> "黃色工作暑熱警告"
+                                "RED" -> "紅色工作暑熱警告"
+                                "BLACK" -> "黑色工作暑熱警告"
+                                else -> "工作暑熱警告"
                             }
-                            val descStr = if (uObj.has("desc")) uObj.get("desc").asString else "低"
+                            val codeKey = "WHSWW_$upperLevel"
+                            val detailMsg = apiDesc.ifBlank {
+                                "香港天文台在 $issueTime 發出 $levelName。\n\n暑熱警告表示本港工作或活動環境的暑熱壓力高，請採取適當的防暑措施，補充足夠水分，避免過度勞累。"
+                            }
+
+                            hswwWarnings.add(
+                                WeatherWarningItem(
+                                    code = codeKey,
+                                    name = levelName,
+                                    details = detailMsg,
+                                    source = WeatherWarningItem.SOURCE_HSWW
+                                )
+                            )
+                        }
+                    } catch (e: Exception) {
+                        Log.e("WeatherRepo", "HSWW parse error", e)
+                    }
+                }
+
+                val districtList = mutableListOf<DistrictTemperature>()
+                val rainfallList = mutableListOf<DistrictRainfall>()
+                var globalHumidity: Int? = null
+                var uvInfo: UvIndexInfo? = null
+
+                rawRealtime.optObject()?.let { realObj ->
+                    val humidityValues = realObj.optObject("humidity")
+                        ?.optArray("data")
+                        ?.mapNotNull { elem -> elem.optObject()?.optInt("value") }
+                        .orEmpty()
+                    globalHumidity = if (humidityValues.isNotEmpty()) {
+                        humidityValues.average().toInt()
+                    } else {
+                        null
+                    }
+
+                    val uvData = realObj.optObject("uvindex")?.optArray("data")
+                    if (uvData != null && uvData.size() > 0) {
+                        val uObj = uvData.get(0).optObject()
+                        if (uObj != null) {
+                            val valStr = uObj.optString("value").ifBlank { "0" }
+                            val descStr = uObj.optString("desc").ifBlank { "低" }
                             uvInfo = UvIndexInfo(value = valStr, desc = descStr)
                         }
                     }
-                } catch (e: Exception) { Log.e("WeatherRepo", "UV Index parse error", e) }
+                    if (uvInfo == null) {
+                        uvInfo = UvIndexInfo(value = "0", desc = "低・夜間或未有數據")
+                    }
 
-                if (uvInfo == null) {
-                    uvInfo = UvIndexInfo(value = "0", desc = "低 (夜間或未有數據)")
+                    realObj.optObject("temperature")?.optArray("data")?.forEach { elem ->
+                        try {
+                            val item = elem.optObject() ?: return@forEach
+                            val placeTc = item.optString("place")
+                            val tempDouble = item.optDouble("value") ?: return@forEach
+                            if (placeTc.isBlank()) return@forEach
+
+                            val placeEn = nameMap[placeTc] ?: placeTc
+                            val windSpeedKmh = findWindSpeedForPlace(placeTc, windSpeedMap)
+                            val apparentTemp = calculateApparentTemperature(
+                                temperature = tempDouble,
+                                relativeHumidity = (globalHumidity ?: 75).toDouble(),
+                                windSpeedKmPerHour = windSpeedKmh
+                            )
+
+                            districtList.add(
+                                DistrictTemperature(
+                                    placeTc = placeTc,
+                                    placeEn = placeEn,
+                                    tempValue = tempDouble.roundToInt(),
+                                    apparentTempValue = apparentTemp,
+                                    humidityValue = globalHumidity
+                                )
+                            )
+                        } catch (e: Exception) {
+                            Log.e("WeatherRepo", "Temp item parse error", e)
+                        }
+                    }
+
+                    realObj.optObject("rainfall")?.optArray("data")?.forEach { elem ->
+                        try {
+                            val item = elem.optObject() ?: return@forEach
+                            val placeTc = item.optString("place")
+                            if (placeTc.isBlank()) return@forEach
+
+                            val maxVal = item.optInt("max") ?: 0
+                            val minVal = item.optInt("min") ?: 0
+                            val placeEn = nameMap[placeTc] ?: placeTc
+
+                            rainfallList.add(
+                                DistrictRainfall(
+                                    placeTc = placeTc,
+                                    placeEn = placeEn,
+                                    max = maxVal,
+                                    min = minVal
+                                )
+                            )
+                        } catch (e: Exception) {
+                            Log.e("WeatherRepo", "Rainfall item parse error", e)
+                        }
+                    }
                 }
 
-                try {
-                    if (realObj.has("temperature") && realObj.getAsJsonObject("temperature").has("data")) {
-                        realObj.getAsJsonObject("temperature").getAsJsonArray("data").forEach { elem ->
-                            if (elem.isJsonObject) {
-                                val item = elem.asJsonObject
-                                val placeTc = if (item.has("place")) item.get("place").asString else ""
-                                val tempVal = if (item.has("value")) item.get("value").asInt else 0
-                                val placeEn = nameMap[placeTc] ?: placeTc
+                val sortedDistricts = districtList.sortedBy { it.placeEn }
+                val sortedRainfall = rainfallList.sortedBy { it.placeEn }
 
-                                if (placeTc.isNotBlank()) {
-                                    val windSpeedKmh = findWindSpeedForPlace(placeTc, windSpeedMap)
-                                    val apparentTemp = calculateApparentTemperature(
-                                        temperature = tempVal.toDouble(),
-                                        relativeHumidity = (globalHumidity ?: 75).toDouble(),
-                                        windSpeedKmPerHour = windSpeedKmh
-                                    )
+                var todayDesc = ""
+                var generalSituation = ""
+                var outlook = ""
+                var tcInfo = ""
+                var fireDangerWarning = ""
 
-                                    districtList.add(
-                                        DistrictTemperature(
-                                            placeTc = placeTc,
-                                            placeEn = placeEn,
-                                            tempValue = tempVal,
-                                            apparentTempValue = apparentTemp,
-                                            humidityValue = globalHumidity
-                                        )
-                                    )
-                                }
-                            }
-                        }
+                rawToday.optObject()?.let { tObj ->
+                    todayDesc = tObj.optString("forecastDesc")
+                    generalSituation = tObj.optString("generalSituation")
+                    outlook = tObj.optString("outlook")
+                    tcInfo = tObj.optString("tcInfo")
+                    fireDangerWarning = tObj.optString("fireDangerWarning")
+                }
+
+                val forecastList = mutableListOf<NineDayForecastItem>()
+                rawNineDay.optObject()?.optArray("weatherForecast")?.forEach { elem ->
+                    try {
+                        val f = elem.optObject() ?: return@forEach
+                        val date = f.optString("forecastDate")
+                        if (date.isBlank()) return@forEach
+
+                        val week = f.optString("week")
+                        val weather = f.optString("forecastWeather")
+                        val maxTemp = f.optObject("forecastMaxtemp")?.optInt("value") ?: 0
+                        val minTemp = f.optObject("forecastMintemp")?.optInt("value") ?: 0
+                        val windStr = f.optString("forecastWind")
+                        val minRh = f.optObject("forecastMinrh")?.optInt("value") ?: 0
+                        val maxRh = f.optObject("forecastMaxrh")?.optInt("value") ?: 0
+                        val psrStr = f.optString("PSR")
+                        val iconNum = f.optInt("ForecastIcon") ?: 0
+
+                        forecastList.add(
+                            NineDayForecastItem(
+                                forecastDate = date,
+                                week = week,
+                                forecastWeather = weather,
+                                forecastMaxtemp = ForecastVal(value = maxTemp, unit = "°C"),
+                                forecastMintemp = ForecastVal(value = minTemp, unit = "°C"),
+                                forecastRh = ForecastRhRange(minrh = minRh, maxrh = maxRh, unit = "%"),
+                                psr = psrStr,
+                                wind = windStr,
+                                iconCode = iconNum
+                            )
+                        )
+                    } catch (e: Exception) {
+                        Log.e("WeatherRepo", "Nine day item parse error", e)
                     }
-                } catch (e: Exception) { Log.e("WeatherRepo", "Temp array error", e) }
+                }
 
-                try {
-                    if (realObj.has("rainfall") && realObj.getAsJsonObject("rainfall").has("data")) {
-                        realObj.getAsJsonObject("rainfall").getAsJsonArray("data").forEach { elem ->
-                            if (elem.isJsonObject) {
-                                val item = elem.asJsonObject
-                                val placeTc = if (item.has("place")) item.get("place").asString else ""
-                                val maxVal = if (item.has("max")) item.get("max").asInt else 0
-                                val minVal = if (item.has("min")) item.get("min").asInt else 0
-                                val placeEn = nameMap[placeTc] ?: placeTc
+                val resolvedWarnsum = if (rawWarningSum != null || previousState == null) {
+                    warnsumWarnings
+                } else {
+                    previousWarnings.filter { it.resolvedSource() == WeatherWarningItem.SOURCE_WARNSUM }
+                }
+                val resolvedSwt = if (rawSwt != null || previousState == null) {
+                    swtWarnings
+                } else {
+                    previousWarnings.filter { it.resolvedSource() == WeatherWarningItem.SOURCE_SWT }
+                }
+                val resolvedHsww = if (rawHsww != null || previousState == null) {
+                    hswwWarnings
+                } else {
+                    previousWarnings.filter { it.resolvedSource() == WeatherWarningItem.SOURCE_HSWW }
+                }
+                val resolvedWarnings = (resolvedWarnsum + resolvedSwt + resolvedHsww)
+                    .sortedByDescending { it.isTcPre8() }
 
-                                if (placeTc.isNotBlank()) {
-                                    rainfallList.add(
-                                        DistrictRainfall(
-                                            placeTc = placeTc,
-                                            placeEn = placeEn,
-                                            max = maxVal,
-                                            min = minVal
-                                        )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } catch (e: Exception) { Log.e("WeatherRepo", "Rainfall array error", e) }
-            }
+                val resolvedDistrictTemps = if (rawRealtime != null || previousState == null) {
+                    sortedDistricts
+                } else {
+                    previousState.districtTemperatures
+                }
+                val resolvedDistrictRainfall = if (rawRealtime != null || previousState == null) {
+                    sortedRainfall
+                } else {
+                    previousState.districtRainfall
+                }
+                val resolvedHumidity = if (rawRealtime != null || previousState == null) {
+                    globalHumidity
+                } else {
+                    previousState.humidityValue
+                        ?: previousState.districtTemperatures.firstOrNull { it.humidityValue != null }?.humidityValue
+                }
+                val resolvedUvInfo = if (rawRealtime != null || previousState == null) {
+                    uvInfo
+                } else {
+                    previousState.uvIndexInfo
+                }
+                val resolvedTodayForecast = if (rawToday != null || previousState == null) {
+                    todayDesc.ifBlank { "暫無天氣預報詳情。" }
+                } else {
+                    previousState.todayForecast
+                }
+                val resolvedGeneralSituation = if (rawToday != null || previousState == null) {
+                    generalSituation
+                } else {
+                    previousState.generalSituation
+                }
+                val resolvedOutlook = if (rawToday != null || previousState == null) {
+                    outlook
+                } else {
+                    previousState.outlook
+                }
+                val resolvedTcInfo = if (rawToday != null || previousState == null) {
+                    tcInfo
+                } else {
+                    previousState.tcInfo
+                }
+                val resolvedFireDanger = if (rawToday != null || previousState == null) {
+                    fireDangerWarning
+                } else {
+                    previousState.fireDangerWarning
+                }
+                val resolvedNineDayForecast = if (rawNineDay != null || previousState == null) {
+                    forecastList
+                } else {
+                    previousState.nineDayForecast
+                }
 
-            val sortedDistricts = districtList.sortedBy { it.placeEn }
-            val sortedRainfall = rainfallList.sortedBy { it.placeEn }
+                val hasAllCoreData = rawRealtime != null && rawToday != null && rawNineDay != null
+                val previousUpdateTime = previousState?.updateTime.orEmpty()
+                val resolvedUpdateTime = if (hasAllCoreData || previousUpdateTime.isBlank()) {
+                    DateTimeUtils.nowFormatted()
+                } else {
+                    previousUpdateTime
+                }
 
-            var todayDesc = ""
-            var generalSituation = ""
-            var outlook = ""
-            var tcInfo = ""
-            var fireDangerWarning = ""
+                val newState = WeatherUiState(
+                    isLoading = false,
+                    isRefreshing = false,
+                    warningSummary = resolvedWarnings,
+                    districtTemperatures = resolvedDistrictTemps,
+                    districtRainfall = resolvedDistrictRainfall,
+                    humidityValue = resolvedHumidity,
+                    uvIndexInfo = resolvedUvInfo,
+                    todayForecast = resolvedTodayForecast,
+                    generalSituation = resolvedGeneralSituation,
+                    outlook = resolvedOutlook,
+                    tcInfo = resolvedTcInfo,
+                    fireDangerWarning = resolvedFireDanger,
+                    nineDayForecast = resolvedNineDayForecast,
+                    updateTime = resolvedUpdateTime,
+                    errorMessage = null
+                )
 
-            if (rawToday?.isJsonObject == true) {
-                val tObj = rawToday.asJsonObject
-                if (tObj.has("forecastDesc")) todayDesc = tObj.get("forecastDesc").asString
-                if (tObj.has("generalSituation")) generalSituation = tObj.get("generalSituation").asString
-                if (tObj.has("outlook")) outlook = tObj.get("outlook").asString
-                if (tObj.has("tcInfo")) tcInfo = tObj.get("tcInfo").asString
-                if (tObj.has("fireDangerWarning")) fireDangerWarning = tObj.get("fireDangerWarning").asString
+                saveToCache(
+                    WeatherCacheState(
+                        updateTime = newState.updateTime,
+                        todayForecast = newState.todayForecast,
+                        generalSituation = newState.generalSituation,
+                        outlook = newState.outlook,
+                        tcInfo = newState.tcInfo,
+                        fireDangerWarning = newState.fireDangerWarning,
+                        warningSummary = newState.warningSummary,
+                        districtTemperatures = newState.districtTemperatures,
+                        districtRainfall = newState.districtRainfall,
+                        humidityValue = newState.humidityValue,
+                        uvIndexInfo = newState.uvIndexInfo,
+                        nineDayForecast = newState.nineDayForecast
+                    )
+                )
+                newState
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("WeatherRepo", "Fatal Fetch Error", e)
+                WeatherUiState(
+                    isLoading = false,
+                    isRefreshing = false,
+                    errorMessage = "加載天氣失敗: ${e.localizedMessage}"
+                )
             }
-
-            val forecastList = mutableListOf<NineDayForecastItem>()
-            if (rawNineDay?.isJsonObject == true && rawNineDay.asJsonObject.has("weatherForecast")) {
-                try {
-                    rawNineDay.asJsonObject.getAsJsonArray("weatherForecast").forEach { elem ->
-                        if (elem.isJsonObject) {
-                            val f = elem.asJsonObject
-                            val date = if (f.has("forecastDate")) f.get("forecastDate").asString else ""
-                            val week = if (f.has("week")) f.get("week").asString else ""
-                            val weather = if (f.has("forecastWeather")) f.get("forecastWeather").asString else ""
-
-                            val maxTemp = f.getAsJsonObject("forecastMaxtemp")?.get("value")?.asInt ?: 0
-                            val minTemp = f.getAsJsonObject("forecastMintemp")?.get("value")?.asInt ?: 0
-                            val windStr = if (f.has("forecastWind")) f.get("forecastWind").asString else ""
-                            val minRh = f.getAsJsonObject("forecastMinrh")?.get("value")?.asInt ?: 0
-                            val maxRh = f.getAsJsonObject("forecastMaxrh")?.get("value")?.asInt ?: 0
-                            val psrStr = if (f.has("PSR")) f.get("PSR").asString else ""
-                            val iconNum = if (f.has("ForecastIcon")) f.get("ForecastIcon").asInt else 0
-
-                            if (date.isNotBlank()) {
-                                forecastList.add(
-                                    NineDayForecastItem(
-                                        forecastDate = date,
-                                        week = week,
-                                        forecastWeather = weather,
-                                        forecastMaxtemp = ForecastVal(value = maxTemp, unit = "°C"),
-                                        forecastMintemp = ForecastVal(value = minTemp, unit = "°C"),
-                                        forecastRh = ForecastRhRange(minrh = minRh, maxrh = maxRh, unit = "%"),
-                                        psr = psrStr,
-                                        wind = windStr,
-                                        iconCode = iconNum
-                                    )
-                                )
-                            }
-                        }
-                    }
-                } catch (e: Exception) { Log.e("WeatherRepo", "Nine day error", e) }
-            }
-
-            val hasAnyWarningResponse = rawWarningSum != null || rawSwt != null || rawHsww != null
-            val resolvedWarnings = if (hasAnyWarningResponse || previousState == null) {
-                warnings
-            } else {
-                previousState.warningSummary
-            }
-            val resolvedDistrictTemps = if (rawRealtime != null || previousState == null) {
-                sortedDistricts
-            } else {
-                previousState.districtTemperatures
-            }
-            val resolvedDistrictRainfall = if (rawRealtime != null || previousState == null) {
-                sortedRainfall
-            } else {
-                previousState.districtRainfall
-            }
-            val resolvedUvInfo = if (rawRealtime != null || previousState == null) {
-                uvInfo
-            } else {
-                previousState.uvIndexInfo
-            }
-            val resolvedTodayForecast = if (rawToday != null || previousState == null) {
-                todayDesc.ifBlank { "本港地區天氣情況良好。" }
-            } else {
-                previousState.todayForecast
-            }
-            val resolvedGeneralSituation = if (rawToday != null || previousState == null) {
-                generalSituation
-            } else {
-                previousState.generalSituation
-            }
-            val resolvedOutlook = if (rawToday != null || previousState == null) {
-                outlook
-            } else {
-                previousState.outlook
-            }
-            val resolvedTcInfo = if (rawToday != null || previousState == null) {
-                tcInfo
-            } else {
-                previousState.tcInfo
-            }
-            val resolvedFireDanger = if (rawToday != null || previousState == null) {
-                fireDangerWarning
-            } else {
-                previousState.fireDangerWarning
-            }
-            val resolvedNineDayForecast = if (rawNineDay != null || previousState == null) {
-                forecastList
-            } else {
-                previousState.nineDayForecast
-            }
-
-            val formattedTime = DateTimeUtils.nowFormatted()
-
-            val newState = WeatherUiState(
-                isLoading = false,
-                isRefreshing = false,
-                warningSummary = resolvedWarnings,
-                districtTemperatures = resolvedDistrictTemps,
-                districtRainfall = resolvedDistrictRainfall,
-                uvIndexInfo = resolvedUvInfo,
-                todayForecast = resolvedTodayForecast,
-                generalSituation = resolvedGeneralSituation,
-                outlook = resolvedOutlook,
-                tcInfo = resolvedTcInfo,
-                fireDangerWarning = resolvedFireDanger,
-                nineDayForecast = resolvedNineDayForecast,
-                updateTime = formattedTime,
-                errorMessage = null
-            )
-
-            saveToCache(newState)
-            newState
-        } catch (e: Exception) {
-            Log.e("WeatherRepo", "Fatal Fetch Error", e)
-            WeatherUiState(
-                isLoading = false,
-                isRefreshing = false,
-                errorMessage = "加載天氣失敗: ${e.localizedMessage}"
-            )
         }
-    }
 
-    private fun parseWindCsv(csvContent: String?): Map<String, Double> {
+    internal fun parseWindCsv(csvContent: String?): Map<String, Double> {
         if (csvContent.isNullOrBlank()) return emptyMap()
         val resultMap = mutableMapOf<String, Double>()
         try {
-            val lines = csvContent.lines()
-            for (i in 1 until lines.size) {
-                val line = lines[i].trim()
-                if (line.isEmpty()) continue
-                val cols = line.split(",").map { it.replace("\"", "").trim() }
+            val lines = csvContent.removePrefix("\uFEFF")
+                .lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (lines.size < 2) return emptyMap()
 
-                if (cols.size >= 4) {
-                    val placeName = cols[1]
-                    val speed = cols[3].toDoubleOrNull() ?: 0.0
-                    if (placeName.isNotBlank()) {
-                        resultMap[placeName] = speed
-                    }
+            val headerCols = splitCsvLine(lines[0])
+            val stationIdx = headerCols.indexOfFirst {
+                it.contains("自動氣象站") || it.contains("Station", ignoreCase = true)
+            }.takeIf { it >= 0 } ?: 1
+            val speedIdx = headerCols.indexOfFirst {
+                it.contains("10分鐘平均風速") || it.contains("Mean Speed", ignoreCase = true)
+            }.takeIf { it >= 0 } ?: 3
+            val requiredSize = maxOf(stationIdx, speedIdx) + 1
+
+            for (i in 1 until lines.size) {
+                val cols = splitCsvLine(lines[i])
+                if (cols.size < requiredSize) continue
+
+                val placeName = cols[stationIdx]
+                val speed = cols[speedIdx].toDoubleOrNull() ?: continue
+                if (placeName.isNotBlank()) {
+                    resultMap[placeName] = speed
                 }
             }
         } catch (e: Exception) {
@@ -485,19 +582,21 @@ class WeatherRepository @Inject constructor(
         return resultMap
     }
 
-    private fun findWindSpeedForPlace(placeTc: String, windSpeedMap: Map<String, Double>): Double {
-        if (windSpeedMap.containsKey(placeTc)) {
-            return windSpeedMap[placeTc] ?: 0.0
-        }
+    internal fun findWindSpeedForPlace(placeTc: String, windSpeedMap: Map<String, Double>): Double {
+        windSpeedMap[placeTc]?.let { return it }
         for ((station, aliases) in windStationAliasMap) {
-            if (aliases.contains(placeTc) && windSpeedMap.containsKey(station)) {
-                return windSpeedMap[station] ?: 0.0
+            if (aliases.contains(placeTc)) {
+                windSpeedMap[station]?.let { return it }
             }
         }
-        return windSpeedMap.values.average().takeIf { !it.isNaN() } ?: 5.0
+        val lowlandSpeeds = windSpeedMap.entries
+            .filterNot { (station, _) -> station in highAltitudeStations }
+            .map { it.value }
+        val fallbackSource = if (lowlandSpeeds.isNotEmpty()) lowlandSpeeds else windSpeedMap.values
+        return fallbackSource.average().takeIf { !it.isNaN() } ?: 5.0
     }
 
-    private fun calculateApparentTemperature(
+    internal fun calculateApparentTemperature(
         temperature: Double,
         relativeHumidity: Double,
         windSpeedKmPerHour: Double
@@ -507,4 +606,85 @@ class WeatherRepository @Inject constructor(
         val apparentTemp = temperature + (0.33 * e) - (0.70 * windSpeedMS) - 4.00
         return String.format(Locale.US, "%.1f", apparentTemp).toDouble()
     }
+
+    private suspend fun <T> safeCall(tag: String, block: suspend () -> T): T? {
+        return try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("WeatherRepo", "API call failed ($tag)", e)
+            null
+        }
+    }
+
+    private fun splitCsvLine(line: String): List<String> {
+        val fields = mutableListOf<String>()
+        val current = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < line.length) {
+            val ch = line[i]
+            when {
+                ch == '"' -> {
+                    if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+                        current.append('"')
+                        i++
+                    } else {
+                        inQuotes = !inQuotes
+                    }
+                }
+                ch == ',' && !inQuotes -> {
+                    fields.add(current.toString().trim())
+                    current.setLength(0)
+                }
+                else -> current.append(ch)
+            }
+            i++
+        }
+        fields.add(current.toString().trim())
+        return fields
+    }
+
+    private data class WeatherRawResponses(
+        val realtime: JsonElement?,
+        val today: JsonElement?,
+        val nineDay: JsonElement?,
+        val warningSum: JsonElement?,
+        val warningDetail: JsonElement?,
+        val swt: JsonElement?,
+        val hsww: JsonElement?,
+        val windCsv: String?
+    )
+
+    private fun JsonElement?.optObject(): JsonObject? =
+        if (this != null && isJsonObject) asJsonObject else null
+
+    private fun JsonObject.optObject(key: String): JsonObject? =
+        get(key)?.takeIf { it.isJsonObject }?.asJsonObject
+
+    private fun JsonObject.optArray(key: String): JsonArray? =
+        get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+
+    private fun JsonElement?.optString(): String =
+        if (this != null && isJsonPrimitive) asJsonPrimitive.asString else ""
+
+    private fun JsonObject.optString(key: String): String =
+        get(key).optString()
+
+    private fun JsonElement?.optDouble(): Double? {
+        if (this == null || !isJsonPrimitive) return null
+        val primitive = asJsonPrimitive
+        return when {
+            primitive.isNumber -> primitive.asDouble
+            primitive.isString -> primitive.asString.trim().toDoubleOrNull()
+            else -> null
+        }
+    }
+
+    private fun JsonObject.optDouble(key: String): Double? =
+        get(key).optDouble()
+
+    private fun JsonObject.optInt(key: String): Int? =
+        get(key).optDouble()?.toInt()
 }

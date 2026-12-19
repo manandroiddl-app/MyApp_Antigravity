@@ -45,14 +45,27 @@ class WeatherViewModel @Inject constructor(
         viewModelScope.launch {
             if (_uiState.value.updateTime.isEmpty()) {
                 val roomCache = weatherRepository.getWeatherCacheState()
-                if (roomCache != null) {
+                val cachedUpdateTime = roomCache?.updateTime.orEmpty()
+                if (roomCache != null && cachedUpdateTime.isNotBlank()) {
+                    val cachedDistrictTemps = roomCache.districtTemperatures.orEmpty()
+                    val cachedHumidity = roomCache.humidityValue
+                        ?: cachedDistrictTemps.firstOrNull { it.humidityValue != null }?.humidityValue
                     _uiState.update { current ->
                         if (current.updateTime.isEmpty()) {
-                            roomCache.copy(
+                            current.copy(
                                 isLoading = false,
-                                isRefreshing = current.isRefreshing,
-                                isApparentTempMode = current.isApparentTempMode,
-                                errorMessage = current.errorMessage
+                                updateTime = cachedUpdateTime,
+                                todayForecast = roomCache.todayForecast.orEmpty(),
+                                generalSituation = roomCache.generalSituation.orEmpty(),
+                                outlook = roomCache.outlook.orEmpty(),
+                                tcInfo = roomCache.tcInfo.orEmpty(),
+                                fireDangerWarning = roomCache.fireDangerWarning.orEmpty(),
+                                warningSummary = roomCache.warningSummary.orEmpty(),
+                                districtTemperatures = cachedDistrictTemps,
+                                districtRainfall = roomCache.districtRainfall.orEmpty(),
+                                humidityValue = cachedHumidity,
+                                uvIndexInfo = roomCache.uvIndexInfo,
+                                nineDayForecast = roomCache.nineDayForecast.orEmpty()
                             )
                         } else {
                             current
@@ -125,10 +138,11 @@ class WeatherViewModel @Inject constructor(
                     }
                 } else {
                     _uiState.update { current ->
+                        val shouldShowError = !isCurrentFetchSilent
                         current.copy(
                             isLoading = false,
                             isRefreshing = false,
-                            errorMessage = result.errorMessage
+                            errorMessage = if (shouldShowError) result.errorMessage else current.errorMessage
                         )
                     }
                 }
@@ -136,10 +150,14 @@ class WeatherViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 _uiState.update { current ->
+                    val shouldShowError = !isCurrentFetchSilent
+                    val message = e.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?.let { "加載天氣失敗: $it" }
+                        ?: "無法取得天氣資料，請檢查網絡連線。"
                     current.copy(
                         isLoading = false,
                         isRefreshing = false,
-                        errorMessage = "加載天氣失敗: ${e.localizedMessage}"
+                        errorMessage = if (shouldShowError) message else current.errorMessage
                     )
                 }
             }
