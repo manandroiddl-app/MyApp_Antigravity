@@ -27,9 +27,9 @@ jobs:
 
       - name: Setup Gradle
         run: |
-          wget -q https://services.gradle.org/distributions/gradle-8.5-bin.zip
-          unzip -q gradle-8.5-bin.zip
-          echo "$GITHUB_WORKSPACE/gradle-8.5/bin" >> $GITHUB_PATH
+          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
+          unzip -q gradle-8.9-bin.zip
+          echo "$GITHUB_WORKSPACE/gradle-8.9/bin" >> $GITHUB_PATH
 
       # 🌟 自動產生固定的 Keystore 並 Commit 存回 Repository (只需執行一次，以後永遠沿用)
       - name: Ensure Fixed Keystore Exists and Saved to Repo
