@@ -31,7 +31,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.lifeapp.config.repository.AppConfigRepository
 import com.example.lifeapp.config.repository.ConfigLoadResult
 import com.example.lifeapp.core.theme.BackgroundLight
@@ -61,8 +61,6 @@ import com.example.lifeapp.core.theme.WarningRed
 import com.example.lifeapp.core.ui.StandardScreenScaffold
 import com.example.lifeapp.core.ui.StandardScreenUiConfig
 import com.example.lifeapp.core.util.DateTimeUtils
-import com.example.lifeapp.core.util.DbExportHelper
-import com.example.lifeapp.data.local.AppDatabase
 import com.example.lifeapp.feature.traffic.ui.TrafficScreen
 import com.example.lifeapp.feature.traffic.ui.TrafficViewModel
 import com.example.lifeapp.feature.weather.ui.WeatherScreen
@@ -84,9 +82,6 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var appConfigRepository: AppConfigRepository
 
-    @Inject
-    lateinit var appDatabase: AppDatabase
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -104,8 +99,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             LifeAppTheme {
                 MainAppLayout(
-                    appConfigRepository = appConfigRepository,
-                    appDatabase = appDatabase
+                    appConfigRepository = appConfigRepository
                 )
             }
         }
@@ -114,15 +108,14 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainAppLayout(
-    appConfigRepository: AppConfigRepository,
-    appDatabase: AppDatabase
+    appConfigRepository: AppConfigRepository
 ) {
     var currentScreen by rememberSaveable { mutableStateOf(Screen.HUB) }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val isConfigRefreshing by appConfigRepository.isRefreshing.collectAsState()
-    val configLastUpdated by appConfigRepository.lastUpdatedTime.collectAsState()
+    val isConfigRefreshing by appConfigRepository.isRefreshing.collectAsStateWithLifecycle()
+    val configLastUpdated by appConfigRepository.lastUpdatedTime.collectAsStateWithLifecycle()
 
     // Allows active sub-apps/sub-pages to publish their own title, trailingInfo, isRefreshing, and onRefresh
     var customUiConfig by remember(currentScreen) { mutableStateOf<StandardScreenUiConfig?>(null) }
@@ -182,8 +175,7 @@ fun MainAppLayout(
             when (screen) {
                 Screen.HUB -> HubScreen(
                     onNavigate = { target -> currentScreen = target },
-                    appConfigRepository = appConfigRepository,
-                    appDatabase = appDatabase
+                    appConfigRepository = appConfigRepository
                 )
                 Screen.WEATHER -> {
                     val weatherViewModel: WeatherViewModel = hiltViewModel()
@@ -219,13 +211,20 @@ fun MainAppLayout(
 fun HubScreen(
     onNavigate: (Screen) -> Unit,
     appConfigRepository: AppConfigRepository,
-    appDatabase: AppDatabase
+    hubViewModel: HubViewModel = hiltViewModel()
 ) {
-    val config by appConfigRepository.appConfig.collectAsState()
-    val configError by appConfigRepository.errorMessage.collectAsState()
+    val config by appConfigRepository.appConfig.collectAsStateWithLifecycle()
+    val configError by appConfigRepository.errorMessage.collectAsStateWithLifecycle()
+    val isExporting by hubViewModel.isExporting.collectAsStateWithLifecycle()
+    val exportMessage by hubViewModel.exportMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var isExporting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(exportMessage) {
+        exportMessage?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            hubViewModel.clearExportMessage()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -326,20 +325,7 @@ fun HubScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Button(
-                        onClick = {
-                            isExporting = true
-                            scope.launch {
-                                try {
-                                    val result = DbExportHelper.exportDatabaseToExternalStorage(
-                                        context.applicationContext,
-                                        appDatabase
-                                    )
-                                    Toast.makeText(context, result, Toast.LENGTH_LONG).show()
-                                } finally {
-                                    isExporting = false
-                                }
-                            }
-                        },
+                        onClick = { hubViewModel.exportDatabase() },
                         enabled = !isExporting,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD84315)),
                         modifier = Modifier.fillMaxWidth()

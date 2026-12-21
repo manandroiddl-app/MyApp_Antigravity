@@ -73,6 +73,7 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
   - `app/src/main/res/`
   - `config.json`
   - `app/src/main/java/com/example/lifeapp/LifeApplication.kt`
+  - `app/src/main/java/com/example/lifeapp/HubViewModel.kt`
   - `app/src/main/java/com/example/lifeapp/MainActivity.kt`
   - `app/src/main/java/com/example/lifeapp/config/api/AppConfigApiService.kt`
   - `app/src/main/java/com/example/lifeapp/config/model/AppConfigModels.kt`

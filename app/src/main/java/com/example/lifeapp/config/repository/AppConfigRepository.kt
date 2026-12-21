@@ -28,9 +28,6 @@ class AppConfigRepository @Inject constructor(
     private val configApiService: AppConfigApiService,
     private val gson: Gson
 ) {
-    // 指向 MyApp_Antigravity 倉庫 main 分支根目錄的 config.json Raw 網址
-    private val rawConfigUrl = "https://raw.githubusercontent.com/manandroiddl-app/MyApp_Antigravity/refs/heads/main/config.json"
-
     private val defaultConfig = AppConfig(
         globalAnnouncement = null,
         hubScreen = HubConfig(
@@ -60,8 +57,7 @@ class AppConfigRepository @Inject constructor(
             return@withContext ConfigLoadResult.AlreadyRefreshing
         }
         try {
-            val cacheBustingUrl = "$rawConfigUrl?t=${System.currentTimeMillis()}"
-            val jsonObject = configApiService.getRemoteConfigRaw(cacheBustingUrl)
+            val jsonObject = configApiService.getRemoteConfigRaw(System.currentTimeMillis())
             val parsedDto = gson.fromJson(jsonObject, RawAppConfigDto::class.java)
                 ?: return@withContext recordFailure("設定檔內容為空")
 
@@ -80,7 +76,7 @@ class AppConfigRepository @Inject constructor(
     }
 
     private fun recordFailure(detail: String): ConfigLoadResult.Failure {
-        val message = "無法連接 GitHub，請檢查 rawConfigUrl 網址是否正確。錯誤: $detail"
+        val message = "無法連接 GitHub，請檢查 config.json 網址是否正確。錯誤: $detail"
         _errorMessage.value = message
         return ConfigLoadResult.Failure(detail)
     }
