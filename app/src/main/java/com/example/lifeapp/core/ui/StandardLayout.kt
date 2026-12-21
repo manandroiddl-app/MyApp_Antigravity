@@ -7,16 +7,22 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +72,7 @@ fun StandardScreenScaffold(
     onRefresh: () -> Unit,
     onNavigateToHub: () -> Unit,
     modifier: Modifier = Modifier,
+    showHubButton: Boolean = true,
     containerColor: Color = BackgroundLight,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -81,10 +88,12 @@ fun StandardScreenScaffold(
             StandardBottomBar(
                 isRefreshing = isRefreshing,
                 onRefresh = onRefresh,
-                onNavigateToHub = onNavigateToHub
+                onNavigateToHub = onNavigateToHub,
+                showHubButton = showHubButton
             )
         },
-        containerColor = containerColor
+        containerColor = containerColor,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -115,7 +124,11 @@ fun StandardTopBar(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .windowInsetsPadding(
+                    WindowInsets.systemBars
+                        .union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                )
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             val maxTrailingWidth = maxWidth * 0.5f
@@ -161,7 +174,8 @@ fun StandardBottomBar(
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit,
     onNavigateToHub: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showHubButton: Boolean = true
 ) {
     Surface(
         color = Color.White,
@@ -172,7 +186,11 @@ fun StandardBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .windowInsetsPadding(
+                    WindowInsets.systemBars
+                        .union(WindowInsets.displayCutout)
+                        .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -198,7 +216,7 @@ fun StandardBottomBar(
                 } else {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "重新整理",
+                        contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(16.dp)
                     )
@@ -212,21 +230,30 @@ fun StandardBottomBar(
                 )
             }
 
-            Button(
-                onClick = onNavigateToHub,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = PrimaryDarkBlue,
-                    contentColor = Color.White
-                ),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = "🏠 大目錄",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
+            if (showHubButton) {
+                Button(
+                    onClick = onNavigateToHub,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PrimaryDarkBlue,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Home,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "大目錄",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         }
     }

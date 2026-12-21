@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer compass ring within adaptive icon safe zone -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4"
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z" />
+    <!-- Compass needle (north-east pointer filled white) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67,41 L57.5,57.5 L41,67 L50.5,50.5 Z" />
+    <!-- Center hub dot -->
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M54,51 A3,3 0 1,1 53.99,51 Z" />
+</vector>
