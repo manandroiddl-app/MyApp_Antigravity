@@ -27,7 +27,7 @@ object DatabaseModule {
             context,
             AppDatabase::class.java,
             "lifeapp_database"
-        ).fallbackToDestructiveMigration().build()
+        ).build()
     }
 
     @Provides

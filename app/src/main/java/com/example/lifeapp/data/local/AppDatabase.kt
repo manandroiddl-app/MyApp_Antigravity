@@ -10,7 +10,7 @@ import com.example.lifeapp.core.cache.GenericCacheEntity
         GenericCacheEntity::class
     ],
     version = 1,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun genericCacheDao(): GenericCacheDao

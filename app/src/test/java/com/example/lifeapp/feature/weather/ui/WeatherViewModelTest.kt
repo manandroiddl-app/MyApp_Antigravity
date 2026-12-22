@@ -180,6 +180,14 @@ class WeatherViewModelTest {
         override suspend fun saveCache(cache: GenericCacheEntity) {
             stored = cache
         }
+        override suspend fun deleteCache(key: String) {
+            if (stored?.cacheKey == key) stored = null
+        }
+        override suspend fun clearAll() {
+            stored = null
+        }
+        override suspend fun getLastUpdated(key: String): Long? =
+            stored?.takeIf { it.cacheKey == key }?.lastUpdated
     }
 
     private class FakeHkoApiService(

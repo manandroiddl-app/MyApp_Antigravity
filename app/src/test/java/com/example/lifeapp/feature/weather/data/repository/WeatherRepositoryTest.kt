@@ -255,6 +255,17 @@ class WeatherRepositoryTest {
         override suspend fun saveCache(cache: GenericCacheEntity) {
             saved = cache
         }
+
+        override suspend fun deleteCache(key: String) {
+            if (saved?.cacheKey == key) saved = null
+        }
+
+        override suspend fun clearAll() {
+            saved = null
+        }
+
+        override suspend fun getLastUpdated(key: String): Long? =
+            saved?.takeIf { it.cacheKey == key }?.lastUpdated
     }
 
     private class FakeHkoApiService(

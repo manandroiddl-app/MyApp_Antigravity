@@ -21,4 +21,13 @@ interface GenericCacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveCache(cache: GenericCacheEntity)
+
+    @Query("DELETE FROM app_json_cache WHERE cacheKey = :key")
+    suspend fun deleteCache(key: String)
+
+    @Query("DELETE FROM app_json_cache")
+    suspend fun clearAll()
+
+    @Query("SELECT lastUpdated FROM app_json_cache WHERE cacheKey = :key")
+    suspend fun getLastUpdated(key: String): Long?
 }

@@ -63,4 +63,25 @@ abstract class BaseCacheRepository<T> private constructor(
             Log.e("BaseCacheRepo", "Error saving cache for key: $cacheKey", e)
         }
     }
+
+    suspend fun getLastUpdated(): Long? {
+        return try {
+            genericCacheDao.getLastUpdated(cacheKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("BaseCacheRepo", "Error reading lastUpdated for key: $cacheKey", e)
+            null
+        }
+    }
+
+    suspend fun deleteCache() {
+        try {
+            genericCacheDao.deleteCache(cacheKey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("BaseCacheRepo", "Error deleting cache for key: $cacheKey", e)
+        }
+    }
 }
