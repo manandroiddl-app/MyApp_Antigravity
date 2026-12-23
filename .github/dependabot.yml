@@ -12,6 +12,19 @@ updates:
     open-pull-requests-limit: 10
     commit-message:
       prefix: "chore(deps)"
+    # Keep updates compatible with current compileSdk = 35, AGP = 9.0.1,
+    # and existing 2.x/4.x APIs. Review and lift these guards when bumping compileSdk/AGP.
+    ignore:
+      - dependency-name: "androidx.core:core-ktx"
+        versions: [">= 1.17.0"] # requires compileSdk 36+
+      - dependency-name: "androidx.activity:activity-compose"
+        versions: [">= 1.11.0"] # requires compileSdk 36+
+      - dependency-name: "androidx.hilt:*"
+        versions: [">= 1.4.0"] # requires compileSdk 37 and AGP 9.2.0+
+      - dependency-name: "io.coil-kt:*"
+        versions: [">= 3.0.0"] # major migration to io.coil-kt.coil3 + coil-network-okhttp
+      - dependency-name: "com.squareup.okhttp3:*"
+        versions: [">= 5.0.0"] # keep coordinated with Retrofit/Coil OkHttp 4.x baseline
     groups:
       androidx-compose:
         patterns:

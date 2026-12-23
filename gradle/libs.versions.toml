@@ -4,19 +4,19 @@ kotlin = "2.2.10"
 ksp = "2.3.6"
 hilt = "2.59.2"
 androidxHilt = "1.2.0"
-coreKtx = "1.12.0"
-lifecycle = "2.7.0"
-activityCompose = "1.8.2"
-composeBom = "2024.02.00"
-coil = "2.6.0"
-work = "2.9.0"
+coreKtx = "1.16.0"
+lifecycle = "2.9.4"
+activityCompose = "1.10.1"
+composeBom = "2025.09.00"
+coil = "2.7.0"
+work = "2.10.5"
 room = "2.7.2"
-retrofit = "2.9.0"
+retrofit = "2.12.0"
 okhttpLogging = "4.12.0"
 junit = "4.13.2"
-coroutinesTest = "1.7.3"
-androidxJunit = "1.1.5"
-espressoCore = "3.5.1"
+coroutinesTest = "1.10.2"
+androidxJunit = "1.2.1"
+espressoCore = "3.6.1"
 
 [libraries]
 # AndroidX & Core
@@ -34,6 +34,7 @@ androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "u
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 
 # Coil
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
