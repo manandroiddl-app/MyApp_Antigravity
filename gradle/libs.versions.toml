@@ -14,7 +14,7 @@ room = "2.7.2"
 retrofit = "2.9.0"
 okhttpLogging = "4.12.0"
 junit = "4.13.2"
-coroutinesTest = "1.7.3"
+coroutinesTest = "1.11.0"
 androidxJunit = "1.1.5"
 espressoCore = "3.5.1"
 
