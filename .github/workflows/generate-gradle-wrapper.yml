@@ -1,0 +1,69 @@
+name: Generate Gradle Wrapper
+
+on:
+  workflow_dispatch:
+    inputs:
+      gradle_version:
+        description: 'Gradle version for the generated wrapper'
+        required: true
+        default: '8.14.9'
+      distribution_sha256:
+        description: 'Official SHA-256 sum of gradle-<version>-bin.zip'
+        required: true
+        default: 'a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff'
+      wrapper_jar_sha256:
+        description: 'Official SHA-256 sum of gradle-wrapper.jar (leave empty to skip check)'
+        required: false
+        default: 'ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0'
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Configure Git for SHA-256
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ inputs.gradle_version }}
+
+      - name: Generate Gradle Wrapper
+        env:
+          GRADLE_VERSION: ${{ inputs.gradle_version }}
+          DIST_SHA256: ${{ inputs.distribution_sha256 }}
+          WRAPPER_JAR_SHA256: ${{ inputs.wrapper_jar_sha256 }}
+        run: |
+          gradle wrapper \
+            --gradle-version="$GRADLE_VERSION" \
+            --gradle-distribution-sha256-sum="$DIST_SHA256"
+
+          if [ -n "$WRAPPER_JAR_SHA256" ]; then
+            echo "$WRAPPER_JAR_SHA256  gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          fi
+
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: Upload Gradle Wrapper Artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Gradle-Wrapper-${{ inputs.gradle_version }}
+          path: |
+            gradlew
+            gradlew.bat
+            gradle/wrapper/gradle-wrapper.jar
+            gradle/wrapper/gradle-wrapper.properties
