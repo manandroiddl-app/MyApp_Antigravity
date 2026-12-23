@@ -62,7 +62,9 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
   - `.agents/plugins/myapp-team/agents/transit.md`
 - **App / Build / Shared Wiring Folders & Files:**
   - `.gitignore`
+  - `.github/dependabot.yml`
   - `.github/workflows/build-apk.yml`
+  - `.github/workflows/ci.yml`
   - `build.gradle.kts`
   - `settings.gradle.kts`
   - `gradle.properties`

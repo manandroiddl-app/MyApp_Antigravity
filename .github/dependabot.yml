@@ -1,0 +1,54 @@
+# Note: Dependabot natively updates Gradle version catalogs (gradle/libs.versions.toml)
+# and build scripts, but does NOT update gradle/wrapper/gradle-wrapper.properties or
+# gradle-wrapper.jar. Use the "Generate Gradle Wrapper" workflow for Gradle wrapper bumps.
+version: 2
+
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      androidx-compose:
+        patterns:
+          - "androidx.compose*"
+      hilt:
+        patterns:
+          - "com.google.dagger*"
+          - "androidx.hilt:*"
+      room:
+        patterns:
+          - "androidx.room:*"
+      kotlin-and-ksp:
+        patterns:
+          - "org.jetbrains.kotlin.*"
+          - "com.google.devtools.ksp*"
+      coil:
+        patterns:
+          - "io.coil-kt:*"
+      networking:
+        patterns:
+          - "com.squareup.retrofit2:*"
+          - "com.squareup.okhttp3:*"
+      testing:
+        patterns:
+          - "junit:*"
+          - "org.jetbrains.kotlinx:kotlinx-coroutines-test"
+          - "androidx.test.*"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
