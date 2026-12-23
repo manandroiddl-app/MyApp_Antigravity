@@ -76,6 +76,12 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Prevent concurrent Room schema writes to the same $projectDir/schemas file
+// when configuration cache runs debug and release KSP tasks in parallel.
+tasks.matching { it.name == "kspReleaseKotlin" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "kspDebugKotlin" })
+}
+
 dependencies {
 
     // AndroidX & Core

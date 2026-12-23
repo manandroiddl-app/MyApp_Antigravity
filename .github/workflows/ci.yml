@@ -33,7 +33,10 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Run Unit Tests and Release Build Check (R8)
+      - name: Run Unit Tests
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --stacktrace
+          ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Release Build Check (R8)
+        run: ./gradlew assembleRelease --stacktrace
