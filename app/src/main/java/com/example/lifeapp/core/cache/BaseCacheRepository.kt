@@ -3,6 +3,7 @@ package com.example.lifeapp.core.cache
 import android.util.Log
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.lang.reflect.Type
@@ -31,11 +32,13 @@ abstract class BaseCacheRepository<T> private constructor(
         type: Type
     ) : this(genericCacheDao, gson, cacheKey, type, Unit)
 
+    internal var computeDispatcher: CoroutineDispatcher = Dispatchers.Default
+
     suspend fun loadFromCache(): T? {
         return try {
             val entity = genericCacheDao.getCache(cacheKey)
             if (entity != null && entity.jsonContent.isNotBlank()) {
-                withContext(Dispatchers.Default) {
+                withContext(computeDispatcher) {
                     gson.fromJson<T>(entity.jsonContent, type)
                 }
             } else {
@@ -51,7 +54,7 @@ abstract class BaseCacheRepository<T> private constructor(
 
     suspend fun saveToCache(data: T) {
         try {
-            val jsonStr = withContext(Dispatchers.Default) {
+            val jsonStr = withContext(computeDispatcher) {
                 gson.toJson(data, type)
             }
             genericCacheDao.saveCache(

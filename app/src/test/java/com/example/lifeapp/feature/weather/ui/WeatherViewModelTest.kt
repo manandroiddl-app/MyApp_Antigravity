@@ -51,6 +51,7 @@ class WeatherViewModelTest {
     ): WeatherRepository {
         return WeatherRepository(api, cacheDao, gson).apply {
             ioDispatcher = testDispatcher
+            computeDispatcher = testDispatcher
         }
     }
 
