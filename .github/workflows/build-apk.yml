@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      contents: write # 賦予 GitHub Actions 寫入/Commit 檔案回 repository 的權限
+      contents: read
 
     steps:
       - name: Configure Git for SHA-256
@@ -26,31 +26,25 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Gradle
-        run: |
-          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip
-          unzip -q gradle-8.9-bin.zip
-          echo "$GITHUB_WORKSPACE/gradle-8.9/bin" >> $GITHUB_PATH
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.9'
 
-      # 🌟 自動產生固定的 Keystore 並 Commit 存回 Repository (只需執行一次，以後永遠沿用)
-      - name: Ensure Fixed Keystore Exists and Saved to Repo
+      - name: Verify Keystore Exists
         run: |
-          mkdir -p app
           if [ ! -f app/debug.keystore ]; then
-            echo "Generating brand new fixed debug.keystore..."
-            keytool -genkey -v -keystore app/debug.keystore \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -alias androiddebugkey \
-              -dname "CN=LifeApp, OU=Dev, O=Self, L=HK, S=HK, C=HK" \
-              -storepass android -keypass android
+            echo "❌ Missing app/debug.keystore"
+            exit 1
+          fi
+          echo "✅ Using existing permanent debug.keystore from repository!"
 
-            echo "Saving debug.keystore to git repository..."
-            git config --global user.name "github-actions[bot]"
-            git config --global user.email "github-actions[bot]@users.noreply.github.com"
-            git add -f app/debug.keystore
-            git commit -m "ci: auto-generate and save permanent fixed debug.keystore [skip ci]"
-            git push
+      - name: Run Unit Tests
+        run: |
+          if [ -f ./gradlew ]; then
+            chmod +x gradlew
+            ./gradlew testDebugUnitTest --stacktrace
           else
-            echo "✅ Using existing permanent debug.keystore from repository!"
+            gradle testDebugUnitTest --stacktrace
           fi
 
       - name: Build Release APK

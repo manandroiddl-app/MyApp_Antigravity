@@ -31,7 +31,7 @@ class AppConfigRepository @Inject constructor(
     private val defaultConfig = AppConfig(
         globalAnnouncement = null,
         hubScreen = HubConfig(
-            showDebugTools = true,
+            showDebugTools = false,
             cards = listOf(
                 HubCardConfig("weather", "香港天氣", "警告、特別提示、分區氣溫/濕度/UV及預報", "☀️", true, null),
                 HubCardConfig("traffic", "交通消息", "特別交通預告及即時路況", "🚗", true, null),

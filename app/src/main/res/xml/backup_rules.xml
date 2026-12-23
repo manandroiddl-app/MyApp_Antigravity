@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude transient Room JSON cache DB -->
+    <exclude domain="database" path="lifeapp_database" />
+    <exclude domain="database" path="lifeapp_database-wal" />
+    <exclude domain="database" path="lifeapp_database-shm" />
+    <!-- Exclude dev DB export dump written to getExternalFilesDir(null) -->
+    <exclude domain="external" path="lifeapp_database_export.db" />
+</full-backup-content>

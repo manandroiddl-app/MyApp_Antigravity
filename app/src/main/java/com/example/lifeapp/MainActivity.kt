@@ -309,7 +309,7 @@ fun HubScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        if (config.hubScreen.showDebugTools) {
+        if (BuildConfig.DEBUG && config.hubScreen.showDebugTools) {
             Spacer(modifier = Modifier.height(24.dp))
 
             // ------------------ 🛠️ 臨時偵錯按鈕 (可透過 config.json 隱藏) ------------------
