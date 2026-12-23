@@ -6,7 +6,7 @@
     "level": "info"
   },
   "hub_screen": {
-    "show_debug_tools": false,
+    "show_debug_tools": true,
     "cards": [
       {
         "id": "weather",

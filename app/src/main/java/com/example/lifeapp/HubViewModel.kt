@@ -26,7 +26,6 @@ class HubViewModel @Inject constructor(
     val exportMessage: StateFlow<String?> = _exportMessage.asStateFlow()
 
     fun exportDatabase() {
-        if (!BuildConfig.DEBUG) return
         if (!_isExporting.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch {
             try {
