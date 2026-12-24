@@ -18,7 +18,7 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
 ## 2. File Ownership Matrix
 
 ### Master Agent (You) Owns All App-Level & Shared Wiring Files
-- **Build, CI & Repo Root:** `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `app/build.gradle.kts`, `app/debug.keystore`, `.github/workflows/build-apk.yml`, `.gitignore`, `README.md`
+- **Build, CI & Repo Root:** `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `app/build.gradle.kts`, `.github/workflows/build-apk.yml`, `.gitignore`, `README.md`
 - **App Entry & Navigation:** `app/src/main/AndroidManifest.xml`, `LifeApplication.kt`, `MainActivity.kt` (Hub screen, bottom navigation, screen routing)
 - **Remote Hub Config:** `config.json`, `AppConfigApiService.kt`, `AppConfigModels.kt`, `AppConfigRepository.kt`
 - **Central DI & Database Registry:** `di/NetworkModule.kt`, `di/DatabaseModule.kt`, `data/local/AppDatabase.kt`
@@ -70,7 +70,6 @@ You are the **Master Coordinator** for revamping the **LifeApp** Android applica
   - `gradle.properties`
   - `app/build.gradle.kts`
   - `app/proguard-rules.pro`
-  - `app/debug.keystore`
   - `app/src/main/AndroidManifest.xml`
   - `app/src/main/res/`
   - `config.json`

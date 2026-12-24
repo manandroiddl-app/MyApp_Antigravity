@@ -21,10 +21,9 @@ local.properties
 .idea/
 captures/
 
-# Signing secrets (keep app/debug.keystore tracked as required by app/build.gradle.kts & build-apk.yml)
+# Signing secrets
 *.jks
 *.keystore
-!app/debug.keystore
 keystore.properties
 
 # OS files

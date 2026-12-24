@@ -24,14 +24,23 @@ android {
         }
     }
 
-    // 🔑 1. 設定簽署配置 (使用專案內的 app/debug.keystore)
+    val releaseStoreFile = providers.environmentVariable("RELEASE_STORE_FILE").orNull?.takeIf { it.isNotBlank() }
+    val releaseStorePassword = providers.environmentVariable("RELEASE_STORE_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = providers.environmentVariable("RELEASE_KEY_PASSWORD").orNull?.takeIf { it.isNotBlank() }
+
     signingConfigs {
-        create("customDebugKey") {
-            // 指向 app/debug.keystore 檔案
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
+        if (releaseStoreFile != null &&
+            releaseStorePassword != null &&
+            releaseKeyAlias != null &&
+            releaseKeyPassword != null
+        ) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
@@ -39,8 +48,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // 👈 2. 指定 Release 版本使用剛剛設定的 customDebugKey 進行數位簽署
-            signingConfig = signingConfigs.getByName("customDebugKey")
+            signingConfig = signingConfigs.findByName("release")
             
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
