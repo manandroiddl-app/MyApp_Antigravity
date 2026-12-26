@@ -30,3 +30,6 @@ keystore.properties
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local design reference docs
+docs/transit_db_schema_design.md

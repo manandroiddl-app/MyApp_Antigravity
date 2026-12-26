@@ -46,4 +46,12 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/transit/ui/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/util/`
   - `app/src/test/java/com/example/lifeapp/feature/transit/`
-- **Files:** *(None created yet — awaiting Phase 1)*
+- **Files:**
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitOperatorEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitRouteEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitStopEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitRouteStopEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitBookmarkEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitSyncStateEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitHeadwayTimetableEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitFareEntity.kt`
