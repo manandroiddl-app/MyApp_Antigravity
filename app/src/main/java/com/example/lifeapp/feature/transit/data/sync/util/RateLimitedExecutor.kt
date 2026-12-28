@@ -2,7 +2,6 @@ package com.example.lifeapp.feature.transit.data.sync.util
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import retrofit2.Response
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -26,7 +25,8 @@ class RateLimitedExecutor @Inject constructor() {
         block: suspend () -> Response<T>
     ): Response<T> {
         val semaphore = hostSemaphores.computeIfAbsent(host) { Semaphore(maxConcurrency) }
-        return semaphore.withPermit {
+        semaphore.acquire()
+        try {
             var attempt = 0
             while (true) {
                 attempt++
@@ -34,7 +34,7 @@ class RateLimitedExecutor @Inject constructor() {
                     val response = block()
                     val code = response.code()
                     val shouldRetry = (code == 429 || code == 503) && attempt < maxAttempts
-                    if (!shouldRetry) return@withPermit response
+                    if (!shouldRetry) return response
 
                     val retryAfterSeconds = response.headers()["Retry-After"]?.toLongOrNull()
                     val waitMs = if (retryAfterSeconds != null && retryAfterSeconds > 0) {
@@ -48,6 +48,8 @@ class RateLimitedExecutor @Inject constructor() {
                     delay((baseDelayMs * (1L shl (attempt - 1))).coerceAtMost(15_000L))
                 }
             }
+        } finally {
+            semaphore.release()
         }
     }
 }
