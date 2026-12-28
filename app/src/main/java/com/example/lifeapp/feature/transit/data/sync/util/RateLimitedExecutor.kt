@@ -22,6 +22,10 @@ class RateLimitedExecutor @Inject constructor() {
         maxConcurrency: Int = 3,
         maxAttempts: Int = 4,
         baseDelayMs: Long = 500L,
+        maxDelayMs: Long = 15_000L,
+        retryStatusCodes: Set<Int> = DEFAULT_RETRY_STATUS_CODES,
+        linearBackoff: Boolean = false,
+        onRetry: (suspend (attempt: Int, statusCode: Int, waitMs: Long) -> Unit)? = null,
         block: suspend () -> Response<T>
     ): Response<T> {
         val semaphore = hostSemaphores.computeIfAbsent(host) { Semaphore(maxConcurrency) }
@@ -33,23 +37,38 @@ class RateLimitedExecutor @Inject constructor() {
                 try {
                     val response = block()
                     val code = response.code()
-                    val shouldRetry = (code == 429 || code == 503) && attempt < maxAttempts
+                    val shouldRetry = code in retryStatusCodes && attempt < maxAttempts
                     if (!shouldRetry) return response
 
                     val retryAfterSeconds = response.headers()["Retry-After"]?.toLongOrNull()
-                    val waitMs = if (retryAfterSeconds != null && retryAfterSeconds > 0) {
+                    val rawWaitMs = if (retryAfterSeconds != null && retryAfterSeconds > 0) {
                         retryAfterSeconds * 1000L
+                    } else if (linearBackoff) {
+                        baseDelayMs * attempt
                     } else {
                         baseDelayMs * (1L shl (attempt - 1))
                     }
-                    delay(waitMs.coerceAtMost(15_000L))
+                    val waitMs = rawWaitMs.coerceAtMost(maxDelayMs)
+                    onRetry?.invoke(attempt, code, waitMs)
+                    delay(waitMs)
                 } catch (e: IOException) {
                     if (attempt >= maxAttempts) throw e
-                    delay((baseDelayMs * (1L shl (attempt - 1))).coerceAtMost(15_000L))
+                    val rawWaitMs = if (linearBackoff) {
+                        baseDelayMs * attempt
+                    } else {
+                        baseDelayMs * (1L shl (attempt - 1))
+                    }
+                    val waitMs = rawWaitMs.coerceAtMost(maxDelayMs)
+                    onRetry?.invoke(attempt, -1, waitMs)
+                    delay(waitMs)
                 }
             }
         } finally {
             semaphore.release()
         }
+    }
+
+    companion object {
+        val DEFAULT_RETRY_STATUS_CODES: Set<Int> = setOf(429, 503)
     }
 }

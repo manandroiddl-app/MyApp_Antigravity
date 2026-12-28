@@ -35,6 +35,11 @@ class KmbSyncFetcher @Inject constructor(
         private const val HOST = "data.etabus.gov.hk"
         private const val MIN_KEEP_RATIO = 0.5
         private const val CHUNK_SIZE = 500
+        // Azure Front Door on data.etabus.gov.hk rate-limits rapid bursts with HTTP 403 (no Retry-After).
+        private val KMB_RETRY_STATUS_CODES = setOf(403, 429, 503)
+        private const val KMB_MAX_ATTEMPTS = 5
+        private const val KMB_BASE_RETRY_DELAY_MS = 15_000L
+        private const val KMB_MAX_RETRY_DELAY_MS = 60_000L
     }
 
     private sealed interface FetchOutcome<out T> {
@@ -65,8 +70,10 @@ class KmbSyncFetcher @Inject constructor(
         // existing Room rows stay 100% visible throughout the refresh.
         onProgress("KMB 路線")
         val routesOutcome = fetchDataset(
+            label = "KMB 路線",
             ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevRoutesState?.etag else null,
             previousState = prevRoutesState,
+            onProgress = onProgress,
             call = { header -> apiService.getRoutes(header) },
             transform = { body ->
                 val items = body.data.orEmpty()
@@ -78,8 +85,10 @@ class KmbSyncFetcher @Inject constructor(
 
         onProgress("KMB 車站")
         val stopsOutcome = fetchDataset(
+            label = "KMB 車站",
             ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevStopsState?.etag else null,
             previousState = prevStopsState,
+            onProgress = onProgress,
             call = { header -> apiService.getStops(header) },
             transform = { body ->
                 val items = body.data.orEmpty()
@@ -91,8 +100,10 @@ class KmbSyncFetcher @Inject constructor(
 
         onProgress("KMB 站序")
         val routeStopsOutcome = fetchDataset(
+            label = "KMB 站序",
             ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevRouteStopsState?.etag else null,
             previousState = prevRouteStopsState,
+            onProgress = onProgress,
             call = { header -> apiService.getRouteStops(header) },
             transform = { body ->
                 val items = body.data.orEmpty()
@@ -244,13 +255,28 @@ class KmbSyncFetcher @Inject constructor(
     }
 
     private suspend fun <B, T> fetchDataset(
+        label: String,
         ifNoneMatch: String?,
         previousState: TransitSyncStateEntity?,
+        onProgress: (String) -> Unit,
         call: suspend (String?) -> Response<B>,
         transform: (B) -> Pair<List<T>, String?>
     ): FetchOutcome<T> {
         return try {
-            val response = rateLimitedExecutor.execute(host = HOST, maxConcurrency = 2) {
+            val response = rateLimitedExecutor.execute(
+                host = HOST,
+                maxConcurrency = 1,
+                maxAttempts = KMB_MAX_ATTEMPTS,
+                baseDelayMs = KMB_BASE_RETRY_DELAY_MS,
+                maxDelayMs = KMB_MAX_RETRY_DELAY_MS,
+                retryStatusCodes = KMB_RETRY_STATUS_CODES,
+                linearBackoff = true,
+                onRetry = { attempt, statusCode, waitMs ->
+                    val seconds = waitMs / 1000L
+                    val tag = if (statusCode == 403) "403" else if (statusCode > 0) "$statusCode" else "重試"
+                    onProgress("$label $tag ${seconds}s $attempt/${KMB_MAX_ATTEMPTS - 1}")
+                }
+            ) {
                 call(ifNoneMatch)
             }
             when {
