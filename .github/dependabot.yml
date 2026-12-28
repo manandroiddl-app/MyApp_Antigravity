@@ -19,8 +19,12 @@ updates:
         versions: [">= 1.17.0"] # requires compileSdk 36+
       - dependency-name: "androidx.activity:activity-compose"
         versions: [">= 1.11.0"] # requires compileSdk 36+
+      - dependency-name: "androidx.compose:compose-bom"
+        versions: [">= 2025.12.00"] # requires compileSdk 36/37+ and AGP 9.1.0+
       - dependency-name: "androidx.hilt:*"
         versions: [">= 1.4.0"] # requires compileSdk 37 and AGP 9.2.0+
+      - dependency-name: "org.jetbrains.kotlin.*"
+        versions: [">= 2.5.0"] # Hilt 2.61 kotlin-metadata-jvm supports up to Metadata 2.4.0
       - dependency-name: "io.coil-kt:*"
         versions: [">= 3.0.0"] # major migration to io.coil-kt.coil3 + coil-network-okhttp
       - dependency-name: "com.squareup.okhttp3:*"
