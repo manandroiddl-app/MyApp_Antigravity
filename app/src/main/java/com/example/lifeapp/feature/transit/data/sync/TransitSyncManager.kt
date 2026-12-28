@@ -2,18 +2,23 @@ package com.example.lifeapp.feature.transit.data.sync
 
 import com.example.lifeapp.feature.transit.data.local.dao.TransitOperatorDao
 import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
+import com.example.lifeapp.feature.transit.data.sync.fetcher.CtbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.KmbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.OperatorSyncFetcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,14 +32,16 @@ import javax.inject.Singleton
 class TransitSyncManager @Inject constructor(
     private val operatorDao: TransitOperatorDao,
     private val syncStateDao: TransitSyncStateDao,
-    kmbSyncFetcher: KmbSyncFetcher
+    kmbSyncFetcher: KmbSyncFetcher,
+    ctbSyncFetcher: CtbSyncFetcher
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
 
     // Register additional operator fetchers here as cumulative rollout expands.
     private val allFetchers: Map<String, OperatorSyncFetcher> = listOf(
-        kmbSyncFetcher
+        kmbSyncFetcher,
+        ctbSyncFetcher
     ).associateBy { it.operatorCode }
 
     private val _uiState = MutableStateFlow(TransitSyncUiState())
@@ -97,33 +104,40 @@ class TransitSyncManager @Inject constructor(
                 return emptyList()
             }
 
-            val results = mutableListOf<OperatorSyncResult>()
-            activeFetchers.forEachIndexed { index, fetcher ->
-                val step = index + 1
-                _uiState.update {
-                    it.copy(progressLabel = "同步中 $step/$total (${fetcher.operatorCode})")
-                }
-                val result = try {
-                    fetcher.sync(
-                        mode = mode,
-                        syncStartAt = syncStartAt,
-                        onProgress = { detail ->
-                            _uiState.update {
-                                it.copy(progressLabel = "同步中 $step/$total ($detail)")
-                            }
+            // Run all enabled operators concurrently. Per-host concurrency limits are enforced
+            // inside RateLimitedExecutor so distinct hosts run in parallel without overloading shared hosts.
+            val completedCount = AtomicInteger(0)
+            val results = coroutineScope {
+                activeFetchers.map { fetcher ->
+                    async {
+                        val result = try {
+                            fetcher.sync(
+                                mode = mode,
+                                syncStartAt = syncStartAt,
+                                onProgress = { detail ->
+                                    val done = completedCount.get()
+                                    _uiState.update {
+                                        it.copy(progressLabel = "同步中 $done/$total ($detail)")
+                                    }
+                                }
+                            )
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            OperatorSyncResult(
+                                operatorCode = fetcher.operatorCode,
+                                succeeded = false,
+                                summary = "${fetcher.operatorCode}: failed",
+                                errorMessage = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                            )
                         }
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    OperatorSyncResult(
-                        operatorCode = fetcher.operatorCode,
-                        succeeded = false,
-                        summary = "${fetcher.operatorCode}: failed",
-                        errorMessage = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
-                    )
-                }
-                results += result
+                        val done = completedCount.incrementAndGet()
+                        _uiState.update {
+                            it.copy(progressLabel = "同步中 $done/$total (${fetcher.operatorCode}完成)")
+                        }
+                        result
+                    }
+                }.awaitAll()
             }
 
             val succeededCount = results.count { it.succeeded }

@@ -3,6 +3,7 @@ package com.example.lifeapp.di
 import com.example.lifeapp.BuildConfig
 import com.example.lifeapp.config.api.AppConfigApiService
 import com.example.lifeapp.feature.traffic.data.api.TdApiService
+import com.example.lifeapp.feature.transit.data.remote.ctb.CtbApiService
 import com.example.lifeapp.feature.transit.data.remote.kmb.KmbApiService
 import com.example.lifeapp.feature.weather.data.api.HkoApiService
 import com.google.gson.Gson
@@ -26,6 +27,7 @@ object NetworkModule {
     private const val HKO_BASE_URL = "https://data.weather.gov.hk/"
     private const val TD_BASE_URL = "https://resource.data.one.gov.hk/"
     private const val KMB_BASE_URL = "https://data.etabus.gov.hk/"
+    private const val CTB_BASE_URL = "https://rt.data.gov.hk/"
 
     @Provides
     @Singleton
@@ -107,6 +109,14 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Named("ctb")
+    fun provideCtbRetrofit(
+        @Named("transitSync") okHttpClient: OkHttpClient,
+        gson: Gson
+    ): Retrofit = buildRetrofit(CTB_BASE_URL, okHttpClient, gson)
+
+    @Provides
+    @Singleton
     fun provideAppConfigApiService(@Named("config") retrofit: Retrofit): AppConfigApiService {
         return retrofit.create(AppConfigApiService::class.java)
     }
@@ -127,5 +137,11 @@ object NetworkModule {
     @Singleton
     fun provideKmbApiService(@Named("kmb") retrofit: Retrofit): KmbApiService {
         return retrofit.create(KmbApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideCtbApiService(@Named("ctb") retrofit: Retrofit): CtbApiService {
+        return retrofit.create(CtbApiService::class.java)
     }
 }
