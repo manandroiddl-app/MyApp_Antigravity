@@ -3,6 +3,7 @@ package com.example.lifeapp.di
 import com.example.lifeapp.BuildConfig
 import com.example.lifeapp.config.api.AppConfigApiService
 import com.example.lifeapp.feature.traffic.data.api.TdApiService
+import com.example.lifeapp.feature.transit.data.remote.kmb.KmbApiService
 import com.example.lifeapp.feature.weather.data.api.HkoApiService
 import com.google.gson.Gson
 import dagger.Module
@@ -24,6 +25,7 @@ object NetworkModule {
     private const val CONFIG_BASE_URL = "https://raw.githubusercontent.com/"
     private const val HKO_BASE_URL = "https://data.weather.gov.hk/"
     private const val TD_BASE_URL = "https://resource.data.one.gov.hk/"
+    private const val KMB_BASE_URL = "https://data.etabus.gov.hk/"
 
     @Provides
     @Singleton
@@ -36,6 +38,27 @@ object NetworkModule {
                 if (BuildConfig.DEBUG) {
                     addInterceptor(
                         HttpLoggingInterceptor().apply {
+                            level = HttpLoggingInterceptor.Level.BASIC
+                        }
+                    )
+                }
+            }
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    @Named("transitSync")
+    fun provideTransitSyncOkHttpClient(): OkHttpClient {
+        return OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
+            .apply {
+                if (BuildConfig.DEBUG) {
+                    addInterceptor(
+                        HttpLoggingInterceptor().apply {
+                            // Keep BASIC so large multi-MB payloads (e.g. KMB route-stop) do not OOM.
                             level = HttpLoggingInterceptor.Level.BASIC
                         }
                     )
@@ -76,6 +99,14 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Named("kmb")
+    fun provideKmbRetrofit(
+        @Named("transitSync") okHttpClient: OkHttpClient,
+        gson: Gson
+    ): Retrofit = buildRetrofit(KMB_BASE_URL, okHttpClient, gson)
+
+    @Provides
+    @Singleton
     fun provideAppConfigApiService(@Named("config") retrofit: Retrofit): AppConfigApiService {
         return retrofit.create(AppConfigApiService::class.java)
     }
@@ -90,5 +121,11 @@ object NetworkModule {
     @Singleton
     fun provideTdApiService(@Named("td") retrofit: Retrofit): TdApiService {
         return retrofit.create(TdApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideKmbApiService(@Named("kmb") retrofit: Retrofit): KmbApiService {
+        return retrofit.create(KmbApiService::class.java)
     }
 }

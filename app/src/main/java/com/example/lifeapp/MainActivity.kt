@@ -63,6 +63,8 @@ import com.example.lifeapp.core.ui.StandardScreenUiConfig
 import com.example.lifeapp.core.util.DateTimeUtils
 import com.example.lifeapp.feature.traffic.ui.TrafficScreen
 import com.example.lifeapp.feature.traffic.ui.TrafficViewModel
+import com.example.lifeapp.feature.transit.ui.TransitScreen
+import com.example.lifeapp.feature.transit.ui.TransitViewModel
 import com.example.lifeapp.feature.weather.ui.WeatherScreen
 import com.example.lifeapp.feature.weather.ui.WeatherViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -73,7 +75,7 @@ enum class Screen(val title: String, val isReady: Boolean) {
     HUB("生活大目錄", isReady = true),
     WEATHER("香港天氣", isReady = true),
     TRAFFIC("特別交通消息", isReady = true),
-    BUS_SEARCH("巴士/交通到站", isReady = false)
+    BUS_SEARCH("交通工具到站資訊", isReady = true)
 }
 
 @AndroidEntryPoint
@@ -200,9 +202,17 @@ fun MainAppLayout(
                         }
                     )
                 }
-                Screen.BUS_SEARCH -> FeaturePlaceholderScreen(
-                    screen = screen
-                )
+                Screen.BUS_SEARCH -> {
+                    val transitViewModel: TransitViewModel = hiltViewModel()
+                    TransitScreen(
+                        viewModel = transitViewModel,
+                        onUiConfigChange = { uiConfig ->
+                            if (currentScreen == Screen.BUS_SEARCH) {
+                                customUiConfig = uiConfig
+                            }
+                        }
+                    )
+                }
             }
         }
     }

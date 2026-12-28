@@ -6,6 +6,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.lifeapp.core.cache.GenericCacheDao
 import com.example.lifeapp.core.cache.GenericCacheEntity
+import com.example.lifeapp.feature.transit.data.local.dao.TransitBookmarkDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitOperatorDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitRouteDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitRouteStopDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitScheduleDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitStopDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
 import com.example.lifeapp.feature.transit.data.local.entity.TransitBookmarkEntity
 import com.example.lifeapp.feature.transit.data.local.entity.TransitFareEntity
 import com.example.lifeapp.feature.transit.data.local.entity.TransitHeadwayTimetableEntity
@@ -32,6 +39,13 @@ import com.example.lifeapp.feature.transit.data.local.entity.TransitSyncStateEnt
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun genericCacheDao(): GenericCacheDao
+    abstract fun transitOperatorDao(): TransitOperatorDao
+    abstract fun transitRouteDao(): TransitRouteDao
+    abstract fun transitStopDao(): TransitStopDao
+    abstract fun transitRouteStopDao(): TransitRouteStopDao
+    abstract fun transitBookmarkDao(): TransitBookmarkDao
+    abstract fun transitSyncStateDao(): TransitSyncStateDao
+    abstract fun transitScheduleDao(): TransitScheduleDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {

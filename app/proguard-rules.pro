@@ -21,6 +21,7 @@
 -keep class com.example.lifeapp.config.model.** { *; }
 -keep class com.example.lifeapp.config.repository.AppConfigRepository$Raw* { *; }
 -keep class com.example.lifeapp.feature.**.data.model.** { *; }
+-keep class com.example.lifeapp.feature.**.data.remote.** { *; }
 
 # Retrofit interfaces and annotations
 -keep,allowobfuscation,allowshrinking interface retrofit2.Call

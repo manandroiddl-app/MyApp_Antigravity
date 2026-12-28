@@ -1,0 +1,340 @@
+package com.example.lifeapp.feature.transit.data.sync.fetcher
+
+import androidx.room.withTransaction
+import com.example.lifeapp.data.local.AppDatabase
+import com.example.lifeapp.feature.transit.data.local.dao.TransitRouteDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitRouteStopDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitStopDao
+import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
+import com.example.lifeapp.feature.transit.data.local.entity.TransitSyncStateEntity
+import com.example.lifeapp.feature.transit.data.remote.kmb.KmbApiService
+import com.example.lifeapp.feature.transit.data.sync.OperatorSyncResult
+import com.example.lifeapp.feature.transit.data.sync.SyncMode
+import com.example.lifeapp.feature.transit.data.sync.TransitDatasets
+import com.example.lifeapp.feature.transit.data.sync.TransitSyncStatus
+import com.example.lifeapp.feature.transit.data.sync.util.RateLimitedExecutor
+import kotlinx.coroutines.CancellationException
+import retrofit2.Response
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class KmbSyncFetcher @Inject constructor(
+    private val apiService: KmbApiService,
+    private val database: AppDatabase,
+    private val routeDao: TransitRouteDao,
+    private val stopDao: TransitStopDao,
+    private val routeStopDao: TransitRouteStopDao,
+    private val syncStateDao: TransitSyncStateDao,
+    private val rateLimitedExecutor: RateLimitedExecutor
+) : OperatorSyncFetcher {
+
+    override val operatorCode: String = "KMB"
+
+    companion object {
+        private const val HOST = "data.etabus.gov.hk"
+        private const val MIN_KEEP_RATIO = 0.5
+        private const val CHUNK_SIZE = 500
+    }
+
+    private sealed interface FetchOutcome<out T> {
+        data class Loaded<T>(
+            val items: List<T>,
+            val remoteTimestamp: String?,
+            val etag: String?
+        ) : FetchOutcome<T>
+
+        data class NotModified(val previousState: TransitSyncStateEntity) : FetchOutcome<Nothing>
+        data class Failed(val message: String) : FetchOutcome<Nothing>
+    }
+
+    override suspend fun sync(
+        mode: SyncMode,
+        syncStartAt: Long,
+        onProgress: (String) -> Unit
+    ): OperatorSyncResult {
+        val prevRoutesState = syncStateDao.get(operatorCode, TransitDatasets.ROUTES)
+        val prevStopsState = syncStateDao.get(operatorCode, TransitDatasets.STOPS)
+        val prevRouteStopsState = syncStateDao.get(operatorCode, TransitDatasets.ROUTE_STOPS)
+
+        markSyncing(TransitDatasets.ROUTES, prevRoutesState, syncStartAt)
+        markSyncing(TransitDatasets.STOPS, prevStopsState, syncStartAt)
+        markSyncing(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt)
+
+        // All network calls & JSON parsing happen OUTSIDE any DB write transaction so
+        // existing Room rows stay 100% visible throughout the refresh.
+        onProgress("KMB 路線")
+        val routesOutcome = fetchDataset(
+            ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevRoutesState?.etag else null,
+            previousState = prevRoutesState,
+            call = { header -> apiService.getRoutes(header) },
+            transform = { body ->
+                val items = body.data.orEmpty()
+                    .mapNotNull { it.toEntity(syncStartAt) }
+                    .distinctBy { it.routeKey }
+                items to body.generatedTimestamp?.trim()?.ifBlank { null }
+            }
+        )
+
+        onProgress("KMB 車站")
+        val stopsOutcome = fetchDataset(
+            ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevStopsState?.etag else null,
+            previousState = prevStopsState,
+            call = { header -> apiService.getStops(header) },
+            transform = { body ->
+                val items = body.data.orEmpty()
+                    .mapNotNull { it.toEntity(syncStartAt) }
+                    .distinctBy { it.stopId }
+                items to body.generatedTimestamp?.trim()?.ifBlank { null }
+            }
+        )
+
+        onProgress("KMB 站序")
+        val routeStopsOutcome = fetchDataset(
+            ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevRouteStopsState?.etag else null,
+            previousState = prevRouteStopsState,
+            call = { header -> apiService.getRouteStops(header) },
+            transform = { body ->
+                val items = body.data.orEmpty()
+                    .mapNotNull { it.toEntity(syncStartAt) }
+                    .distinctBy { "${it.routeNo}|${it.bound}|${it.serviceType}|${it.seq}" }
+                items to body.generatedTimestamp?.trim()?.ifBlank { null }
+            }
+        )
+
+        onProgress("KMB 寫入DB")
+        val errors = mutableListOf<String>()
+        var routeCount = prevRoutesState?.rowCount ?: 0
+        var stopCount = prevStopsState?.rowCount ?: 0
+        var routeStopCount = prevRouteStopsState?.rowCount ?: 0
+
+        // Single atomic transaction: readers under SQLite WAL mode see the complete old snapshot
+        // until COMMIT, then switch seamlessly to the new snapshot.
+        database.withTransaction {
+            when (routesOutcome) {
+                is FetchOutcome.Loaded -> {
+                    val staleResult = routeDao.replaceOperatorRoutes(
+                        operatorCode = operatorCode,
+                        routes = routesOutcome.items,
+                        cutoffSyncedAt = syncStartAt,
+                        minKeepRatio = MIN_KEEP_RATIO,
+                        chunkSize = CHUNK_SIZE
+                    )
+                    if (staleResult == -1) {
+                        val msg = "路線數量異常下降 (${routesOutcome.items.size} < 舊資料 50%)，已保留舊資料"
+                        errors += "ROUTES: $msg"
+                        saveFailed(TransitDatasets.ROUTES, prevRoutesState, syncStartAt, msg)
+                    } else {
+                        routeCount = routesOutcome.items.size
+                        saveSuccess(
+                            dataset = TransitDatasets.ROUTES,
+                            syncStartAt = syncStartAt,
+                            remoteTimestamp = routesOutcome.remoteTimestamp,
+                            etag = routesOutcome.etag,
+                            rowCount = routeCount
+                        )
+                    }
+                }
+                is FetchOutcome.NotModified -> {
+                    saveSuccess(
+                        dataset = TransitDatasets.ROUTES,
+                        syncStartAt = syncStartAt,
+                        remoteTimestamp = routesOutcome.previousState.remoteTimestamp,
+                        etag = routesOutcome.previousState.etag,
+                        rowCount = routesOutcome.previousState.rowCount
+                    )
+                }
+                is FetchOutcome.Failed -> {
+                    errors += "ROUTES: ${routesOutcome.message}"
+                    saveFailed(TransitDatasets.ROUTES, prevRoutesState, syncStartAt, routesOutcome.message)
+                }
+            }
+
+            when (stopsOutcome) {
+                is FetchOutcome.Loaded -> {
+                    val staleResult = stopDao.replaceOperatorStops(
+                        operatorCode = operatorCode,
+                        stops = stopsOutcome.items,
+                        cutoffSyncedAt = syncStartAt,
+                        hardDeleteStale = false,
+                        minKeepRatio = MIN_KEEP_RATIO,
+                        chunkSize = CHUNK_SIZE
+                    )
+                    if (staleResult == -1) {
+                        val msg = "車站數量異常下降 (${stopsOutcome.items.size} < 舊資料 50%)，已保留舊資料"
+                        errors += "STOPS: $msg"
+                        saveFailed(TransitDatasets.STOPS, prevStopsState, syncStartAt, msg)
+                    } else {
+                        stopCount = stopsOutcome.items.size
+                        saveSuccess(
+                            dataset = TransitDatasets.STOPS,
+                            syncStartAt = syncStartAt,
+                            remoteTimestamp = stopsOutcome.remoteTimestamp,
+                            etag = stopsOutcome.etag,
+                            rowCount = stopCount
+                        )
+                    }
+                }
+                is FetchOutcome.NotModified -> {
+                    saveSuccess(
+                        dataset = TransitDatasets.STOPS,
+                        syncStartAt = syncStartAt,
+                        remoteTimestamp = stopsOutcome.previousState.remoteTimestamp,
+                        etag = stopsOutcome.previousState.etag,
+                        rowCount = stopsOutcome.previousState.rowCount
+                    )
+                }
+                is FetchOutcome.Failed -> {
+                    errors += "STOPS: ${stopsOutcome.message}"
+                    saveFailed(TransitDatasets.STOPS, prevStopsState, syncStartAt, stopsOutcome.message)
+                }
+            }
+
+            when (routeStopsOutcome) {
+                is FetchOutcome.Loaded -> {
+                    val staleResult = routeStopDao.replaceOperatorRouteStops(
+                        operatorCode = operatorCode,
+                        routeStops = routeStopsOutcome.items,
+                        cutoffSyncedAt = syncStartAt,
+                        minKeepRatio = MIN_KEEP_RATIO,
+                        chunkSize = CHUNK_SIZE
+                    )
+                    if (staleResult == -1) {
+                        val msg = "站序數量異常下降 (${routeStopsOutcome.items.size} < 舊資料 50%)，已保留舊資料"
+                        errors += "ROUTE_STOPS: $msg"
+                        saveFailed(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt, msg)
+                    } else {
+                        routeStopCount = routeStopsOutcome.items.size
+                        saveSuccess(
+                            dataset = TransitDatasets.ROUTE_STOPS,
+                            syncStartAt = syncStartAt,
+                            remoteTimestamp = routeStopsOutcome.remoteTimestamp,
+                            etag = routeStopsOutcome.etag,
+                            rowCount = routeStopCount
+                        )
+                    }
+                }
+                is FetchOutcome.NotModified -> {
+                    saveSuccess(
+                        dataset = TransitDatasets.ROUTE_STOPS,
+                        syncStartAt = syncStartAt,
+                        remoteTimestamp = routeStopsOutcome.previousState.remoteTimestamp,
+                        etag = routeStopsOutcome.previousState.etag,
+                        rowCount = routeStopsOutcome.previousState.rowCount
+                    )
+                }
+                is FetchOutcome.Failed -> {
+                    errors += "ROUTE_STOPS: ${routeStopsOutcome.message}"
+                    saveFailed(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt, routeStopsOutcome.message)
+                }
+            }
+        }
+
+        val summary = "KMB: routes=$routeCount, stops=$stopCount, routeStops=$routeStopCount"
+        return if (errors.isEmpty()) {
+            OperatorSyncResult(operatorCode, succeeded = true, summary = summary)
+        } else {
+            OperatorSyncResult(
+                operatorCode = operatorCode,
+                succeeded = false,
+                summary = summary,
+                errorMessage = errors.joinToString("; ")
+            )
+        }
+    }
+
+    private suspend fun <B, T> fetchDataset(
+        ifNoneMatch: String?,
+        previousState: TransitSyncStateEntity?,
+        call: suspend (String?) -> Response<B>,
+        transform: (B) -> Pair<List<T>, String?>
+    ): FetchOutcome<T> {
+        return try {
+            val response = rateLimitedExecutor.execute(host = HOST, maxConcurrency = 2) {
+                call(ifNoneMatch)
+            }
+            when {
+                response.code() == 304 && previousState != null -> {
+                    FetchOutcome.NotModified(previousState)
+                }
+                response.isSuccessful -> {
+                    val body = response.body()
+                        ?: return FetchOutcome.Failed("回應內容為空")
+                    val (items, remoteTimestamp) = transform(body)
+                    val etag = response.headers()["ETag"]?.trim()?.ifBlank { null }
+                    FetchOutcome.Loaded(items, remoteTimestamp, etag)
+                }
+                else -> {
+                    FetchOutcome.Failed("HTTP ${response.code()} ${response.message()}")
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            FetchOutcome.Failed(e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
+        }
+    }
+
+    private suspend fun markSyncing(
+        dataset: String,
+        previous: TransitSyncStateEntity?,
+        attemptAt: Long
+    ) {
+        syncStateDao.upsert(
+            TransitSyncStateEntity(
+                operatorCode = operatorCode,
+                dataset = dataset,
+                status = TransitSyncStatus.SYNCING,
+                lastSuccessAt = previous?.lastSuccessAt,
+                lastAttemptAt = attemptAt,
+                remoteTimestamp = previous?.remoteTimestamp,
+                etag = previous?.etag,
+                rowCount = previous?.rowCount ?: 0,
+                lastError = previous?.lastError
+            )
+        )
+    }
+
+    private suspend fun saveSuccess(
+        dataset: String,
+        syncStartAt: Long,
+        remoteTimestamp: String?,
+        etag: String?,
+        rowCount: Int
+    ) {
+        syncStateDao.upsert(
+            TransitSyncStateEntity(
+                operatorCode = operatorCode,
+                dataset = dataset,
+                status = TransitSyncStatus.SUCCESS,
+                lastSuccessAt = syncStartAt,
+                lastAttemptAt = syncStartAt,
+                remoteTimestamp = remoteTimestamp,
+                etag = etag,
+                rowCount = rowCount,
+                lastError = null
+            )
+        )
+    }
+
+    private suspend fun saveFailed(
+        dataset: String,
+        previous: TransitSyncStateEntity?,
+        attemptAt: Long,
+        error: String
+    ) {
+        syncStateDao.upsert(
+            TransitSyncStateEntity(
+                operatorCode = operatorCode,
+                dataset = dataset,
+                status = TransitSyncStatus.FAILED,
+                lastSuccessAt = previous?.lastSuccessAt,
+                lastAttemptAt = attemptAt,
+                remoteTimestamp = previous?.remoteTimestamp,
+                etag = previous?.etag,
+                rowCount = previous?.rowCount ?: 0,
+                lastError = error
+            )
+        )
+    }
+}

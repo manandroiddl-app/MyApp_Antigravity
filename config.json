@@ -26,11 +26,11 @@
       },
       {
         "id": "bus",
-        "title": "交通工具到站時間",
-        "subtitle": "九巴 ETA 搜尋與 1 分鐘定時自動更新",
+        "title": "交通工具到站資訊",
+        "subtitle": "車站搜尋及 ETA",
         "icon": "🚌",
         "enabled": true,
-        "badge": "即將推出"
+        "badge": null
       }
     ]
   }

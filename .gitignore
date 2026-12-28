@@ -33,3 +33,4 @@ Desktop.ini
 
 # Local design reference docs
 docs/transit_db_schema_design.md
+docs/sync_plan.md

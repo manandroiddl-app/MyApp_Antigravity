@@ -41,8 +41,11 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/datasource/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/dao/`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/model/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/view/`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/kmb/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/ui/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/util/`
   - `app/src/test/java/com/example/lifeapp/feature/transit/`
@@ -55,3 +58,28 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitSyncStateEntity.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitHeadwayTimetableEntity.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/entity/TransitFareEntity.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/model/TransitJoinModels.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/dao/TransitOperatorDao.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/dao/TransitRouteDao.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/dao/TransitStopDao.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/dao/TransitRouteStopDao.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/dao/TransitBookmarkDao.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/dao/TransitSyncStateDao.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/local/dao/TransitScheduleDao.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/kmb/KmbApiService.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/kmb/KmbDtos.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncConfig.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncModels.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncManager.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/OperatorSyncFetcher.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/KmbSyncFetcher.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/TransitKeyUtils.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/LenientJsonParsers.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/CsvParser.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/RateLimitedExecutor.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/ui/TransitViewModel.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/ui/TransitScreen.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/util/TransitKeyUtilsTest.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/util/CsvParserTest.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncConfigTest.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/kmb/KmbJsonParsingTest.kt`
