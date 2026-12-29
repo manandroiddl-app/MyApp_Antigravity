@@ -1,5 +1,7 @@
 package com.example.lifeapp.feature.transit.data.remote.ctb
 
+import com.example.lifeapp.feature.transit.data.sync.fetcher.CtbSyncFetcher
+import com.example.lifeapp.feature.transit.data.sync.util.RateLimitedExecutor
 import com.google.gson.Gson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -126,5 +128,31 @@ class CtbJsonParsingTest {
         assertEquals(1, entities[0].seq)
         assertEquals("002402", entities[1].stopId)
         assertEquals(2, entities[1].seq)
+    }
+
+    @Test
+    fun `default retry codes cover KMB and CTB transient statuses`() {
+        assertEquals(
+            setOf(403, 429, 500, 502, 503, 504),
+            RateLimitedExecutor.DEFAULT_RETRY_STATUS_CODES
+        )
+    }
+
+    @Test
+    fun `formatFailureDetails sorts entries and truncates overflow`() {
+        val sample = mapOf(
+            "002345" to "429",
+            "001234" to "502",
+            "003456" to "empty"
+        )
+        assertEquals(
+            " [001234(502), 002345(429), 003456(empty)]",
+            CtbSyncFetcher.formatFailureDetails(sample, maxItems = 25)
+        )
+        assertEquals(
+            " [001234(502), 002345(429), +1 more]",
+            CtbSyncFetcher.formatFailureDetails(sample, maxItems = 2)
+        )
+        assertEquals("", CtbSyncFetcher.formatFailureDetails(emptyMap()))
     }
 }

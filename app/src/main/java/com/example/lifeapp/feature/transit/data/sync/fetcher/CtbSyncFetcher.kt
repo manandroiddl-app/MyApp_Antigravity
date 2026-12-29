@@ -22,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -45,11 +46,26 @@ class CtbSyncFetcher @Inject constructor(
     companion object {
         private const val HOST = "rt.data.gov.hk"
         private const val MAX_CONCURRENCY = 6
+        private const val COOLDOWN_RETRY_CONCURRENCY = 2
         private const val MAX_ATTEMPTS = 5
         private const val BASE_RETRY_DELAY_MS = 1_000L
         private const val MAX_RETRY_DELAY_MS = 15_000L
+        // Cool-down retry passes after the main burst: 3s -> 6s -> 9s.
+        private val COOLDOWN_RETRY_DELAYS_MS = listOf(3_000L, 6_000L, 9_000L)
+        private const val MAX_ERROR_DETAILS = 25
         private const val MIN_KEEP_RATIO = 0.5
         private const val CHUNK_SIZE = 500
+
+        internal fun formatFailureDetails(
+            failures: Map<String, String>,
+            maxItems: Int = MAX_ERROR_DETAILS
+        ): String {
+            if (failures.isEmpty()) return ""
+            val sorted = failures.entries.sortedBy { it.key }
+            val shown = sorted.take(maxItems).joinToString(", ") { (id, reason) -> "$id($reason)" }
+            val remaining = sorted.size - maxItems
+            return if (remaining > 0) " [$shown, +$remaining more]" else " [$shown]"
+        }
     }
 
     override suspend fun sync(
@@ -147,9 +163,58 @@ class CtbSyncFetcher @Inject constructor(
         val directionalRoutes = Collections.synchronizedList(mutableListOf<TransitRouteEntity>())
         val allRouteStops = Collections.synchronizedList(mutableListOf<TransitRouteStopEntity>())
         val uniqueStopIds = ConcurrentHashMap.newKeySet<String>()
-        val failedRouteStopCalls = AtomicInteger(0)
+        val failedRouteStops = ConcurrentHashMap<String, String>()
+        val masterRouteByNo = masterRoutes.mapNotNull { r ->
+            r.route.trimmedOrNull()?.let { it to r }
+        }.toMap()
         val processedRoutes = AtomicInteger(0)
         val totalRoutes = masterRoutes.size
+
+        suspend fun fetchSingleRouteStop(
+            routeNo: String,
+            boundCode: String,
+            apiDirection: String,
+            maxConcurrency: Int,
+            maxAttempts: Int,
+            baseDelayMs: Long
+        ): String? {
+            val masterRoute = masterRouteByNo[routeNo] ?: return null
+            return try {
+                val response = rateLimitedExecutor.execute(
+                    host = HOST,
+                    maxConcurrency = maxConcurrency,
+                    maxAttempts = maxAttempts,
+                    baseDelayMs = baseDelayMs,
+                    maxDelayMs = MAX_RETRY_DELAY_MS
+                ) {
+                    apiService.getRouteStops("CTB", routeNo, apiDirection)
+                }
+                if (response.isSuccessful) {
+                    val rawStops = response.body()?.data.orEmpty()
+                    val mapped = rawStops.mapNotNull {
+                        it.toEntity(
+                            fallbackRouteNo = routeNo,
+                            fallbackBound = boundCode,
+                            syncStartAt = syncStartAt
+                        )
+                    }
+                    if (mapped.isNotEmpty()) {
+                        masterRoute.toEntity(boundCode, syncStartAt)?.let {
+                            directionalRoutes.add(it)
+                        }
+                        allRouteStops.addAll(mapped)
+                        mapped.forEach { uniqueStopIds.add(it.stopId) }
+                    }
+                    null
+                } else {
+                    response.code().toString()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.javaClass.simpleName
+            }
+        }
 
         onProgress("CTB 序 0/$totalRoutes")
         coroutineScope {
@@ -158,39 +223,19 @@ class CtbSyncFetcher @Inject constructor(
                     val routeNo = masterRoute.route.trimmedOrNull() ?: return@async
                     val directions = listOf("O" to "outbound", "I" to "inbound")
                     for ((boundCode, apiDirection) in directions) {
-                        try {
-                            val response = rateLimitedExecutor.execute(
-                                host = HOST,
-                                maxConcurrency = MAX_CONCURRENCY,
-                                maxAttempts = MAX_ATTEMPTS,
-                                baseDelayMs = BASE_RETRY_DELAY_MS,
-                                maxDelayMs = MAX_RETRY_DELAY_MS
-                            ) {
-                                apiService.getRouteStops("CTB", routeNo, apiDirection)
-                            }
-                            if (response.isSuccessful) {
-                                val rawStops = response.body()?.data.orEmpty()
-                                val mapped = rawStops.mapNotNull {
-                                    it.toEntity(
-                                        fallbackRouteNo = routeNo,
-                                        fallbackBound = boundCode,
-                                        syncStartAt = syncStartAt
-                                    )
-                                }
-                                if (mapped.isNotEmpty()) {
-                                    masterRoute.toEntity(boundCode, syncStartAt)?.let {
-                                        directionalRoutes.add(it)
-                                    }
-                                    allRouteStops.addAll(mapped)
-                                    mapped.forEach { uniqueStopIds.add(it.stopId) }
-                                }
-                            } else {
-                                failedRouteStopCalls.incrementAndGet()
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            failedRouteStopCalls.incrementAndGet()
+                        val failure = fetchSingleRouteStop(
+                            routeNo = routeNo,
+                            boundCode = boundCode,
+                            apiDirection = apiDirection,
+                            maxConcurrency = MAX_CONCURRENCY,
+                            maxAttempts = MAX_ATTEMPTS,
+                            baseDelayMs = BASE_RETRY_DELAY_MS
+                        )
+                        val key = "$routeNo-$boundCode"
+                        if (failure != null) {
+                            failedRouteStops[key] = failure
+                        } else {
+                            failedRouteStops.remove(key)
                         }
                     }
 
@@ -200,6 +245,41 @@ class CtbSyncFetcher @Inject constructor(
                     }
                 }
             }.awaitAll()
+        }
+
+        // Cool-down retry passes for any failed route-stop calls (3s -> 6s -> 9s).
+        for ((passIndex, waitMs) in COOLDOWN_RETRY_DELAYS_MS.withIndex()) {
+            val pending = failedRouteStops.keys.toList()
+            if (pending.isEmpty()) break
+            onProgress("CTB 序重試 ${passIndex + 1}/${COOLDOWN_RETRY_DELAYS_MS.size} (${pending.size}) ${waitMs / 1000L}s")
+            delay(waitMs)
+            coroutineScope {
+                pending.map { key ->
+                    async {
+                        val dashIndex = key.lastIndexOf('-')
+                        if (dashIndex <= 0) {
+                            failedRouteStops.remove(key)
+                            return@async
+                        }
+                        val routeNo = key.substring(0, dashIndex)
+                        val boundCode = key.substring(dashIndex + 1)
+                        val apiDirection = if (boundCode == "O") "outbound" else "inbound"
+                        val failure = fetchSingleRouteStop(
+                            routeNo = routeNo,
+                            boundCode = boundCode,
+                            apiDirection = apiDirection,
+                            maxConcurrency = COOLDOWN_RETRY_CONCURRENCY,
+                            maxAttempts = 2,
+                            baseDelayMs = 1_500L
+                        )
+                        if (failure != null) {
+                            failedRouteStops[key] = failure
+                        } else {
+                            failedRouteStops.remove(key)
+                        }
+                    }
+                }.awaitAll()
+            }
         }
 
         val dedupedRoutes = directionalRoutes.distinctBy { it.routeKey }
@@ -215,36 +295,59 @@ class CtbSyncFetcher @Inject constructor(
         }
 
         val fetchedStops = Collections.synchronizedList(mutableListOf<TransitStopEntity>())
-        val failedStopCalls = AtomicInteger(0)
+        val failedStops = ConcurrentHashMap<String, String>()
         val processedStops = AtomicInteger(0)
         val totalStopsToFetch = stopIdsToFetch.size
+
+        suspend fun fetchSingleStop(
+            stopId: String,
+            maxConcurrency: Int,
+            maxAttempts: Int,
+            baseDelayMs: Long
+        ): String? {
+            return try {
+                val response = rateLimitedExecutor.execute(
+                    host = HOST,
+                    maxConcurrency = maxConcurrency,
+                    maxAttempts = maxAttempts,
+                    baseDelayMs = baseDelayMs,
+                    maxDelayMs = MAX_RETRY_DELAY_MS
+                ) {
+                    apiService.getStop(stopId)
+                }
+                if (response.isSuccessful) {
+                    val entity = response.body()?.data?.toEntity(syncStartAt)
+                    if (entity != null) {
+                        fetchedStops.add(entity)
+                        null
+                    } else {
+                        "empty"
+                    }
+                } else {
+                    response.code().toString()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.javaClass.simpleName
+            }
+        }
 
         if (totalStopsToFetch > 0) {
             onProgress("CTB 站 0/$totalStopsToFetch")
             coroutineScope {
                 stopIdsToFetch.map { stopId ->
                     async {
-                        try {
-                            val response = rateLimitedExecutor.execute(
-                                host = HOST,
-                                maxConcurrency = MAX_CONCURRENCY,
-                                maxAttempts = MAX_ATTEMPTS,
-                                baseDelayMs = BASE_RETRY_DELAY_MS,
-                                maxDelayMs = MAX_RETRY_DELAY_MS
-                            ) {
-                                apiService.getStop(stopId)
-                            }
-                            if (response.isSuccessful) {
-                                response.body()?.data?.toEntity(syncStartAt)?.let {
-                                    fetchedStops.add(it)
-                                }
-                            } else {
-                                failedStopCalls.incrementAndGet()
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            failedStopCalls.incrementAndGet()
+                        val failure = fetchSingleStop(
+                            stopId = stopId,
+                            maxConcurrency = MAX_CONCURRENCY,
+                            maxAttempts = MAX_ATTEMPTS,
+                            baseDelayMs = BASE_RETRY_DELAY_MS
+                        )
+                        if (failure != null) {
+                            failedStops[stopId] = failure
+                        } else {
+                            failedStops.remove(stopId)
                         }
 
                         val done = processedStops.incrementAndGet()
@@ -254,11 +357,36 @@ class CtbSyncFetcher @Inject constructor(
                     }
                 }.awaitAll()
             }
+
+            // Cool-down retry passes for any failed stop calls (3s -> 6s -> 9s).
+            for ((passIndex, waitMs) in COOLDOWN_RETRY_DELAYS_MS.withIndex()) {
+                val pending = failedStops.keys.toList()
+                if (pending.isEmpty()) break
+                onProgress("CTB 站重試 ${passIndex + 1}/${COOLDOWN_RETRY_DELAYS_MS.size} (${pending.size}) ${waitMs / 1000L}s")
+                delay(waitMs)
+                coroutineScope {
+                    pending.map { stopId ->
+                        async {
+                            val failure = fetchSingleStop(
+                                stopId = stopId,
+                                maxConcurrency = COOLDOWN_RETRY_CONCURRENCY,
+                                maxAttempts = 2,
+                                baseDelayMs = 1_500L
+                            )
+                            if (failure != null) {
+                                failedStops[stopId] = failure
+                            } else {
+                                failedStops.remove(stopId)
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
         }
 
         val dedupedStops = fetchedStops.distinctBy { it.stopId }
-        val routeStopFailures = failedRouteStopCalls.get()
-        val stopFailures = failedStopCalls.get()
+        val routeStopFailures = failedRouteStops.size
+        val stopFailures = failedStops.size
 
         // Step 4: Single atomic transaction commit (WAL keeps old snapshot visible until COMMIT).
         onProgress("CTB 寫入DB")
@@ -310,7 +438,7 @@ class CtbSyncFetcher @Inject constructor(
                 dedupedRouteStops.chunked(CHUNK_SIZE).forEach { routeStopDao.upsertAll(it) }
                 savedRouteCount = routeDao.countByOperator(operatorCode)
                 savedRouteStopCount = routeStopDao.countByOperator(operatorCode)
-                val msg = "$routeStopFailures route-stop calls failed; stale prune skipped"
+                val msg = "$routeStopFailures route-stop calls failed; stale prune skipped${formatFailureDetails(failedRouteStops)}"
                 errors += "ROUTE_STOPS: $msg"
                 saveFailed(TransitDatasets.ROUTES, prevRoutesState, syncStartAt, msg, rowCountOverride = savedRouteCount)
                 saveFailed(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt, msg, rowCountOverride = savedRouteStopCount)
@@ -339,7 +467,7 @@ class CtbSyncFetcher @Inject constructor(
                 }
                 savedStopCount = stopDao.countByOperator(operatorCode)
                 if (stopFailures > 0) {
-                    val msg = "$stopFailures stop calls failed; stale disable skipped"
+                    val msg = "$stopFailures stop calls failed; stale disable skipped${formatFailureDetails(failedStops)}"
                     errors += "STOPS: $msg"
                     saveFailed(TransitDatasets.STOPS, prevStopsState, syncStartAt, msg, rowCountOverride = savedStopCount)
                 } else {

@@ -36,7 +36,7 @@ class KmbSyncFetcher @Inject constructor(
         private const val MIN_KEEP_RATIO = 0.5
         private const val CHUNK_SIZE = 500
         // Azure Front Door on data.etabus.gov.hk rate-limits rapid bursts with HTTP 403 (no Retry-After).
-        private val KMB_RETRY_STATUS_CODES = setOf(403, 429, 503)
+        private val KMB_RETRY_STATUS_CODES = RateLimitedExecutor.DEFAULT_RETRY_STATUS_CODES
         private const val KMB_MAX_ATTEMPTS = 5
         private const val KMB_BASE_RETRY_DELAY_MS = 15_000L
         private const val KMB_MAX_RETRY_DELAY_MS = 60_000L

@@ -69,6 +69,7 @@ class RateLimitedExecutor @Inject constructor() {
     }
 
     companion object {
-        val DEFAULT_RETRY_STATUS_CODES: Set<Int> = setOf(429, 503)
+        // Aligned across transit operators (KMB/CTB): covers Azure/CloudFront throttling and transient 5xx.
+        val DEFAULT_RETRY_STATUS_CODES: Set<Int> = setOf(403, 429, 500, 502, 503, 504)
     }
 }
