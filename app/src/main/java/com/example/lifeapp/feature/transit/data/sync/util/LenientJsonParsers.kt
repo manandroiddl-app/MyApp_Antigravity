@@ -28,6 +28,24 @@ fun JsonElement?.asIntOrNullLenient(): Int? {
     }
 }
 
+fun JsonElement?.asIdStringOrNullLenient(): String? {
+    if (this == null || isJsonNull || !isJsonPrimitive) return null
+    val primitive = asJsonPrimitive
+    return when {
+        primitive.isString -> primitive.asString.trim().takeIf { it.isNotEmpty() }
+        primitive.isNumber -> {
+            val raw = primitive.asString.trim()
+            val asDouble = raw.toDoubleOrNull()
+            if (asDouble != null && asDouble % 1.0 == 0.0 && raw.contains('.')) {
+                asDouble.toLong().toString()
+            } else {
+                raw.takeIf { it.isNotEmpty() }
+            }
+        }
+        else -> null
+    }
+}
+
 fun String?.trimmedOrEmpty(): String = this?.trim().orEmpty()
 
 fun String?.trimmedOrNull(): String? = this?.trim()?.takeIf { it.isNotEmpty() }

@@ -45,6 +45,8 @@ class CtbSyncFetcher @Inject constructor(
 
     companion object {
         private const val HOST = "rt.data.gov.hk"
+        private const val MAIN_LIMITER_KEY = "CTB:main"
+        private const val COOLDOWN_LIMITER_KEY = "CTB:cooldown"
         private const val MAX_CONCURRENCY = 6
         private const val COOLDOWN_RETRY_CONCURRENCY = 2
         private const val MAX_ATTEMPTS = 5
@@ -88,6 +90,8 @@ class CtbSyncFetcher @Inject constructor(
             val response = rateLimitedExecutor.execute(
                 host = HOST,
                 maxConcurrency = MAX_CONCURRENCY,
+                limiterKey = MAIN_LIMITER_KEY,
+                hostMaxConcurrency = MAX_CONCURRENCY,
                 maxAttempts = 3,
                 baseDelayMs = BASE_RETRY_DELAY_MS
             ) {
@@ -105,6 +109,8 @@ class CtbSyncFetcher @Inject constructor(
             rateLimitedExecutor.execute(
                 host = HOST,
                 maxConcurrency = MAX_CONCURRENCY,
+                limiterKey = MAIN_LIMITER_KEY,
+                hostMaxConcurrency = MAX_CONCURRENCY,
                 maxAttempts = MAX_ATTEMPTS,
                 baseDelayMs = BASE_RETRY_DELAY_MS,
                 maxDelayMs = MAX_RETRY_DELAY_MS
@@ -174,6 +180,7 @@ class CtbSyncFetcher @Inject constructor(
             routeNo: String,
             boundCode: String,
             apiDirection: String,
+            limiterKey: String,
             maxConcurrency: Int,
             maxAttempts: Int,
             baseDelayMs: Long
@@ -183,6 +190,8 @@ class CtbSyncFetcher @Inject constructor(
                 val response = rateLimitedExecutor.execute(
                     host = HOST,
                     maxConcurrency = maxConcurrency,
+                    limiterKey = limiterKey,
+                    hostMaxConcurrency = MAX_CONCURRENCY,
                     maxAttempts = maxAttempts,
                     baseDelayMs = baseDelayMs,
                     maxDelayMs = MAX_RETRY_DELAY_MS
@@ -227,6 +236,7 @@ class CtbSyncFetcher @Inject constructor(
                             routeNo = routeNo,
                             boundCode = boundCode,
                             apiDirection = apiDirection,
+                            limiterKey = MAIN_LIMITER_KEY,
                             maxConcurrency = MAX_CONCURRENCY,
                             maxAttempts = MAX_ATTEMPTS,
                             baseDelayMs = BASE_RETRY_DELAY_MS
@@ -268,6 +278,7 @@ class CtbSyncFetcher @Inject constructor(
                             routeNo = routeNo,
                             boundCode = boundCode,
                             apiDirection = apiDirection,
+                            limiterKey = COOLDOWN_LIMITER_KEY,
                             maxConcurrency = COOLDOWN_RETRY_CONCURRENCY,
                             maxAttempts = 2,
                             baseDelayMs = 1_500L
@@ -301,6 +312,7 @@ class CtbSyncFetcher @Inject constructor(
 
         suspend fun fetchSingleStop(
             stopId: String,
+            limiterKey: String,
             maxConcurrency: Int,
             maxAttempts: Int,
             baseDelayMs: Long
@@ -309,6 +321,8 @@ class CtbSyncFetcher @Inject constructor(
                 val response = rateLimitedExecutor.execute(
                     host = HOST,
                     maxConcurrency = maxConcurrency,
+                    limiterKey = limiterKey,
+                    hostMaxConcurrency = MAX_CONCURRENCY,
                     maxAttempts = maxAttempts,
                     baseDelayMs = baseDelayMs,
                     maxDelayMs = MAX_RETRY_DELAY_MS
@@ -340,6 +354,7 @@ class CtbSyncFetcher @Inject constructor(
                     async {
                         val failure = fetchSingleStop(
                             stopId = stopId,
+                            limiterKey = MAIN_LIMITER_KEY,
                             maxConcurrency = MAX_CONCURRENCY,
                             maxAttempts = MAX_ATTEMPTS,
                             baseDelayMs = BASE_RETRY_DELAY_MS
@@ -369,6 +384,7 @@ class CtbSyncFetcher @Inject constructor(
                         async {
                             val failure = fetchSingleStop(
                                 stopId = stopId,
+                                limiterKey = COOLDOWN_LIMITER_KEY,
                                 maxConcurrency = COOLDOWN_RETRY_CONCURRENCY,
                                 maxAttempts = 2,
                                 baseDelayMs = 1_500L

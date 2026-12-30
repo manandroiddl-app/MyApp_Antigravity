@@ -4,6 +4,7 @@ import com.example.lifeapp.feature.transit.data.local.dao.TransitOperatorDao
 import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
 import com.example.lifeapp.feature.transit.data.sync.fetcher.CtbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.KmbSyncFetcher
+import com.example.lifeapp.feature.transit.data.sync.fetcher.NlbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.OperatorSyncFetcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +34,8 @@ class TransitSyncManager @Inject constructor(
     private val operatorDao: TransitOperatorDao,
     private val syncStateDao: TransitSyncStateDao,
     kmbSyncFetcher: KmbSyncFetcher,
-    ctbSyncFetcher: CtbSyncFetcher
+    ctbSyncFetcher: CtbSyncFetcher,
+    nlbSyncFetcher: NlbSyncFetcher
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
@@ -41,7 +43,8 @@ class TransitSyncManager @Inject constructor(
     // Register additional operator fetchers here as cumulative rollout expands.
     private val allFetchers: Map<String, OperatorSyncFetcher> = listOf(
         kmbSyncFetcher,
-        ctbSyncFetcher
+        ctbSyncFetcher,
+        nlbSyncFetcher
     ).associateBy { it.operatorCode }
 
     private val _uiState = MutableStateFlow(TransitSyncUiState())
