@@ -7,5 +7,5 @@ package com.example.lifeapp.feature.transit.data.sync
  * - Round 3+: append NLB, GMB, MTRB, MTR, LRT, HKKF, SUNFERRY one by one
  */
 object TransitSyncConfig {
-    val enabledOperators: List<String> = listOf("KMB", "CTB", "NLB", "GMB")
+    val enabledOperators: List<String> = listOf("KMB", "CTB", "NLB", "GMB", "MTRB")
 }

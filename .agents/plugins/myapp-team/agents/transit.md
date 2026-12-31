@@ -46,6 +46,7 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/ctb/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/gmb/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/kmb/`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/mtr/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/nlb/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/`
@@ -75,6 +76,9 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/gmb/GmbDtos.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/kmb/KmbApiService.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/kmb/KmbDtos.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/mtr/MtrOpenDataApiService.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/nlb/NlbApiService.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/remote/nlb/NlbDtos.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncConfig.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncModels.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncManager.kt`
@@ -84,6 +88,7 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/CtbSyncFetcher.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/GmbSyncFetcher.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/KmbSyncFetcher.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/MtrbSyncFetcher.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/NlbSyncFetcher.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/TransitKeyUtils.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/LenientJsonParsers.kt`
@@ -97,6 +102,7 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncConfigTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncManagerRetryTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/fetcher/KmbSyncFetcherTest.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/fetcher/MtrbSyncFetcherTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/util/RateLimitedExecutorTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/ctb/CtbJsonParsingTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/gmb/GmbJsonParsingTest.kt`

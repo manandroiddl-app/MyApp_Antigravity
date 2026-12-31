@@ -101,6 +101,15 @@ sealed interface PendingRetryPlan {
         val prevRouteStopsState: TransitSyncStateEntity? = null,
         val prevStopsState: TransitSyncStateEntity? = null
     ) : PendingRetryPlan
+
+    data class Mtrb(
+        override val operatorCode: String = "MTRB",
+        override val syncStartAt: Long,
+        val failedDatasets: Set<String>,
+        val prevRoutesState: TransitSyncStateEntity?,
+        val prevStopsState: TransitSyncStateEntity?,
+        val prevRouteStopsState: TransitSyncStateEntity?
+    ) : PendingRetryPlan
 }
 
 data class OperatorSyncResult(
