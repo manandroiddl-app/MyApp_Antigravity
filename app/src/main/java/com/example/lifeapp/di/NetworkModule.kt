@@ -4,6 +4,7 @@ import com.example.lifeapp.BuildConfig
 import com.example.lifeapp.config.api.AppConfigApiService
 import com.example.lifeapp.feature.traffic.data.api.TdApiService
 import com.example.lifeapp.feature.transit.data.remote.ctb.CtbApiService
+import com.example.lifeapp.feature.transit.data.remote.gmb.GmbApiService
 import com.example.lifeapp.feature.transit.data.remote.kmb.KmbApiService
 import com.example.lifeapp.feature.transit.data.remote.nlb.NlbApiService
 import com.example.lifeapp.feature.weather.data.api.HkoApiService
@@ -30,6 +31,7 @@ object NetworkModule {
     private const val KMB_BASE_URL = "https://data.etabus.gov.hk/"
     private const val CTB_BASE_URL = "https://rt.data.gov.hk/"
     private const val NLB_BASE_URL = "https://rt.data.gov.hk/v2/transport/nlb/"
+    private const val GMB_BASE_URL = "https://data.etagmb.gov.hk/"
 
     @Provides
     @Singleton
@@ -127,6 +129,14 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Named("gmb")
+    fun provideGmbRetrofit(
+        @Named("transitSync") okHttpClient: OkHttpClient,
+        gson: Gson
+    ): Retrofit = buildRetrofit(GMB_BASE_URL, okHttpClient, gson)
+
+    @Provides
+    @Singleton
     fun provideAppConfigApiService(@Named("config") retrofit: Retrofit): AppConfigApiService {
         return retrofit.create(AppConfigApiService::class.java)
     }
@@ -159,5 +169,11 @@ object NetworkModule {
     @Singleton
     fun provideNlbApiService(@Named("nlb") retrofit: Retrofit): NlbApiService {
         return retrofit.create(NlbApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideGmbApiService(@Named("gmb") retrofit: Retrofit): GmbApiService {
+        return retrofit.create(GmbApiService::class.java)
     }
 }

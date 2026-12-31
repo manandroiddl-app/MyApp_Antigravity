@@ -77,6 +77,30 @@ sealed interface PendingRetryPlan {
         val prevStopsState: TransitSyncStateEntity? = null,
         val prevRouteStopsState: TransitSyncStateEntity? = null
     ) : PendingRetryPlan
+
+    data class Gmb(
+        override val operatorCode: String = "GMB",
+        override val syncStartAt: Long,
+        val fullRetry: Boolean,
+        val failedRouteCodes: Set<String> = emptySet(), // "region|routeCode"
+        val failedRouteStopKeys: Set<String> = emptySet(), // "routeId|routeSeq"
+        val failedStopIds: Set<String> = emptySet(),
+        val failedStopNames: Map<String, Pair<String, String>> = emptyMap(),
+        val routeNoById: Map<String, String> = emptyMap(),
+        val nonRetryableRouteErrors: Map<String, String> = emptyMap(),
+        val nonRetryableRouteStopErrors: Map<String, String> = emptyMap(),
+        val nonRetryableStopErrors: Map<String, String> = emptyMap(),
+        val routesRemoteTs: String? = null,
+        val routesEtag: String? = null,
+        val prevRouteCount: Int = 0,
+        val prevHeadwayCount: Int = 0,
+        val prevRouteStopCount: Int = 0,
+        val prevStopCount: Int = 0,
+        val prevRoutesState: TransitSyncStateEntity? = null,
+        val prevHeadwaysState: TransitSyncStateEntity? = null,
+        val prevRouteStopsState: TransitSyncStateEntity? = null,
+        val prevStopsState: TransitSyncStateEntity? = null
+    ) : PendingRetryPlan
 }
 
 data class OperatorSyncResult(

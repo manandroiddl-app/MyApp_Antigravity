@@ -3,6 +3,7 @@ package com.example.lifeapp.feature.transit.data.sync
 import com.example.lifeapp.feature.transit.data.local.dao.TransitOperatorDao
 import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
 import com.example.lifeapp.feature.transit.data.sync.fetcher.CtbSyncFetcher
+import com.example.lifeapp.feature.transit.data.sync.fetcher.GmbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.KmbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.NlbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.OperatorSyncFetcher
@@ -54,12 +55,13 @@ class TransitSyncManager internal constructor(
         kmbSyncFetcher: KmbSyncFetcher,
         ctbSyncFetcher: CtbSyncFetcher,
         nlbSyncFetcher: NlbSyncFetcher,
+        gmbSyncFetcher: GmbSyncFetcher,
         scheduler: TransitSyncScheduler,
         connectivityChecker: TransitConnectivityChecker
     ) : this(
         operatorDao = operatorDao,
         syncStateDao = syncStateDao,
-        fetchers = listOf(kmbSyncFetcher, ctbSyncFetcher, nlbSyncFetcher),
+        fetchers = listOf(kmbSyncFetcher, ctbSyncFetcher, nlbSyncFetcher, gmbSyncFetcher),
         scheduler = scheduler,
         connectivityChecker = connectivityChecker
     )

@@ -53,6 +53,9 @@ interface TransitScheduleDao {
     @Query("SELECT COUNT(*) FROM transit_headway_timetable WHERE operator_code = :operatorCode")
     suspend fun countHeadwaysByOperator(operatorCode: String): Int
 
+    @Query("SELECT COUNT(*) FROM transit_headway_timetable WHERE operator_code = :operatorCode AND synced_at >= :cutoffSyncedAt")
+    suspend fun countHeadwaysSyncedSince(operatorCode: String, cutoffSyncedAt: Long): Int
+
     @Transaction
     suspend fun replaceOperatorHeadways(
         operatorCode: String,
