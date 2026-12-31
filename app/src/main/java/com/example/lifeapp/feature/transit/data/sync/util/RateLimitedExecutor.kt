@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.random.Random
 
 /**
  * Coordinates per-caller and per-host concurrency limits and retries transient errors
@@ -113,20 +114,25 @@ class RateLimitedExecutor @Inject constructor() {
         tracker.accumulateAndGet(targetUntil, ::maxOf)
     }
 
-    private fun computeBackoffMs(
+    internal fun computeBackoffMs(
         attempt: Int,
         baseDelayMs: Long,
         maxDelayMs: Long,
         linearBackoff: Boolean,
-        retryAfterSeconds: Long? = null
+        retryAfterSeconds: Long? = null,
+        jitterMaxMs: Long = 0L
     ): Long {
         val rawWaitMs = if (retryAfterSeconds != null && retryAfterSeconds > 0L) {
             retryAfterSeconds * 1000L
-        } else if (linearBackoff) {
-            baseDelayMs * attempt
         } else {
-            val shift = (attempt - 1).coerceAtMost(20)
-            baseDelayMs * (1L shl shift)
+            val base = if (linearBackoff) {
+                baseDelayMs * attempt
+            } else {
+                val shift = (attempt - 1).coerceAtMost(20)
+                baseDelayMs * (1L shl shift)
+            }
+            val jitter = if (jitterMaxMs > 0L) Random.nextLong(0L, jitterMaxMs + 1L) else 0L
+            base + jitter
         }
         return rawWaitMs.coerceAtMost(maxDelayMs)
     }
@@ -141,6 +147,7 @@ class RateLimitedExecutor @Inject constructor() {
         maxDelayMs: Long = 15_000L,
         retryStatusCodes: Set<Int> = DEFAULT_RETRY_STATUS_CODES,
         linearBackoff: Boolean = false,
+        jitterMaxMs: Long = 0L,
         onRetry: (suspend (attempt: Int, statusCode: Int, waitMs: Long) -> Unit)? = null,
         block: suspend () -> Response<T>
     ): Response<T> {
@@ -188,7 +195,8 @@ class RateLimitedExecutor @Inject constructor() {
                                 baseDelayMs = baseDelayMs,
                                 maxDelayMs = maxDelayMs,
                                 linearBackoff = linearBackoff,
-                                retryAfterSeconds = retryAfterSeconds
+                                retryAfterSeconds = retryAfterSeconds,
+                                jitterMaxMs = jitterMaxMs
                             )
                             if (code == 403 || code == 429 || (retryAfterSeconds != null && retryAfterSeconds > 0L)) {
                                 recordHostCooldown(host, waitMs)
@@ -202,7 +210,8 @@ class RateLimitedExecutor @Inject constructor() {
                             attempt = attempt,
                             baseDelayMs = baseDelayMs,
                             maxDelayMs = maxDelayMs,
-                            linearBackoff = linearBackoff
+                            linearBackoff = linearBackoff,
+                            jitterMaxMs = jitterMaxMs
                         )
                         retryStatusCode = -1
                         retryWaitMs = waitMs

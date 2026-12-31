@@ -255,4 +255,36 @@ class RateLimitedExecutorTest {
         assertEquals(404, response.code())
         assertEquals(1, attempts.get())
     }
+
+    @Test
+    fun `computeBackoffMs applies jitter within bounds and respects maxDelayMs`() {
+        val executor = RateLimitedExecutor()
+        repeat(50) {
+            val waitMs = executor.computeBackoffMs(
+                attempt = 1,
+                baseDelayMs = 30_000L,
+                maxDelayMs = 32_000L,
+                linearBackoff = true,
+                retryAfterSeconds = null,
+                jitterMaxMs = 5_000L
+            )
+            assertTrue("Expected waitMs in 30000..32000, got $waitMs", waitMs in 30_000L..32_000L)
+        }
+    }
+
+    @Test
+    fun `computeBackoffMs ignores jitter when Retry-After header is provided`() {
+        val executor = RateLimitedExecutor()
+        repeat(20) {
+            val waitMs = executor.computeBackoffMs(
+                attempt = 1,
+                baseDelayMs = 30_000L,
+                maxDelayMs = 60_000L,
+                linearBackoff = true,
+                retryAfterSeconds = 12L,
+                jitterMaxMs = 5_000L
+            )
+            assertEquals(12_000L, waitMs)
+        }
+    }
 }

@@ -67,6 +67,20 @@ object NetworkModule {
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .callTimeout(60, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                val original = chain.request()
+                val request = original.newBuilder()
+                    .apply {
+                        if (original.header("User-Agent") == null) {
+                            header("User-Agent", "LifeApp/${BuildConfig.VERSION_NAME} (Android)")
+                        }
+                        if (original.header("Accept") == null) {
+                            header("Accept", "application/json")
+                        }
+                    }
+                    .build()
+                chain.proceed(request)
+            }
             .apply {
                 if (BuildConfig.DEBUG) {
                     addInterceptor(
