@@ -27,6 +27,9 @@ interface TransitSyncStateDao {
     @Query("SELECT MAX(last_success_at) FROM transit_sync_state WHERE status = 'SUCCESS'")
     suspend fun getLatestSuccessTimestamp(): Long?
 
+    @Query("SELECT DISTINCT operator_code FROM transit_sync_state WHERE status = 'FAILED'")
+    suspend fun getFailedOperatorCodes(): List<String>
+
     @Query(
         """
         UPDATE transit_sync_state

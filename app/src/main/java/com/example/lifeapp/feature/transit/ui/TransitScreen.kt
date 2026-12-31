@@ -17,8 +17,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.lifeapp.core.theme.BackgroundLight
+import com.example.lifeapp.core.theme.TextGray
+import com.example.lifeapp.core.theme.WarningRed
 import com.example.lifeapp.core.ui.StandardScreenUiConfig
 import com.example.lifeapp.core.util.DateTimeUtils
+
+internal const val MULTIPLE_FAILURES_LABEL = "多項資料更新失敗"
+
+internal fun formatFailureTrailingInfo(failedOperators: List<String>): String {
+    return when {
+        failedOperators.size == 1 -> "${failedOperators.first()} 部份資料更新失敗"
+        failedOperators.size == 2 -> "${failedOperators.joinToString("/")} 部份更新失敗"
+        else -> MULTIPLE_FAILURES_LABEL
+    }
+}
 
 @Composable
 fun TransitScreen(
@@ -47,22 +59,28 @@ fun TransitScreen(
         viewModel.triggerFullRefresh()
     }
 
+    val hasFailure = !syncState.isSyncing && syncState.failedOperators.isNotEmpty()
     val lastSuccessAt = syncState.lastSuccessAt
     val trailingInfo = when {
         syncState.isSyncing -> syncState.progressLabel ?: "同步中..."
+        hasFailure -> formatFailureTrailingInfo(syncState.failedOperators)
         lastSuccessAt != null -> DateTimeUtils.formatRefreshLabel(
             DateTimeUtils.formatEpochMillis(lastSuccessAt)
         )
         else -> null
     }
+    val trailingInfoColor = if (hasFailure) WarningRed else TextGray
+    val trailingInfoOverflowFallback = if (hasFailure) MULTIPLE_FAILURES_LABEL else null
 
-    LaunchedEffect(trailingInfo, syncState.isSyncing) {
+    LaunchedEffect(trailingInfo, trailingInfoColor, trailingInfoOverflowFallback, syncState.isSyncing) {
         onUiConfigChange(
             StandardScreenUiConfig(
                 title = "交通工具到站資訊",
                 trailingInfo = trailingInfo,
                 isRefreshing = syncState.isSyncing,
-                onRefresh = onRefreshClick
+                onRefresh = onRefreshClick,
+                trailingInfoColor = trailingInfoColor,
+                trailingInfoOverflowFallback = trailingInfoOverflowFallback
             )
         )
     }

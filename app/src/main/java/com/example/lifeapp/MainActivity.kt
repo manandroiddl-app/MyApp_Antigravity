@@ -172,7 +172,9 @@ fun MainAppLayout(
         onRefresh = activeUiConfig.onRefresh,
         onNavigateToHub = { currentScreen = Screen.HUB },
         showHubButton = currentScreen != Screen.HUB,
-        containerColor = BackgroundLight
+        containerColor = BackgroundLight,
+        trailingInfoColor = activeUiConfig.trailingInfoColor,
+        trailingInfoOverflowFallback = activeUiConfig.trailingInfoOverflowFallback
     ) {
         Crossfade(targetState = currentScreen, label = "ScreenTransition") { screen ->
             when (screen) {

@@ -82,14 +82,26 @@ class TransitSyncManager internal constructor(
                 if (!hasActiveWork && !syncMutex.isLocked) {
                     syncStateDao.markStaleSyncingAsFailed(STALE_SYNCING_REASON)
                 }
-                val latest = syncStateDao.getLatestSuccessTimestamp()
-                if (latest != null) {
-                    _uiState.update { current ->
-                        if (current.lastSuccessAt == null) current.copy(lastSuccessAt = latest) else current
-                    }
-                }
+                refreshPersistedStatus()
             }
         }
+    }
+
+    internal suspend fun refreshPersistedStatus() {
+        val enabledCodes = enabledOperatorsProvider()
+        val latest = syncStateDao.getLatestSuccessTimestamp()
+        val failed = loadOrderedFailedOperators(enabledCodes)
+        _uiState.update { current ->
+            current.copy(
+                lastSuccessAt = current.lastSuccessAt ?: latest,
+                failedOperators = if (current.isSyncing) current.failedOperators else failed
+            )
+        }
+    }
+
+    private suspend fun loadOrderedFailedOperators(enabledCodes: List<String>): List<String> {
+        val failedSet = syncStateDao.getFailedOperatorCodes().toSet()
+        return enabledCodes.filter { it in failedSet }
     }
 
     fun startFullRefresh() {
@@ -330,7 +342,8 @@ class TransitSyncManager internal constructor(
             val finalResults = enabledCodes.mapNotNull { finalResultsByOperator[it] }
             val succeededCount = finalResults.count { it.succeeded }
             val recoveredCount = finalResults.count { it.succeeded && it.recoveredByRetry }
-            val failedCount = finalResults.size - succeededCount
+            val failedOperators = finalResults.filterNot { it.succeeded }.map { it.operatorCode }
+            val failedCount = failedOperators.size
             val latestSuccess = syncStateDao.getLatestSuccessTimestamp()
             val message = when {
                 failedCount == 0 && recoveredCount > 0 ->
@@ -350,7 +363,8 @@ class TransitSyncManager internal constructor(
                     progressLabel = null,
                     lastSuccessAt = latestSuccess ?: it.lastSuccessAt,
                     completionMessage = message,
-                    operatorStatuses = operatorStatuses.toMap()
+                    operatorStatuses = operatorStatuses.toMap(),
+                    failedOperators = failedOperators
                 )
             }
             return if (failedCount == 0) SyncRunOutcome.SUCCESS else SyncRunOutcome.PARTIAL_OR_FAILED

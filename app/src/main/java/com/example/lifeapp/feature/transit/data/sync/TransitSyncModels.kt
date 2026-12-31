@@ -101,7 +101,8 @@ data class TransitSyncUiState(
     val progressLabel: String? = null,
     val lastSuccessAt: Long? = null,
     val completionMessage: String? = null,
-    val operatorStatuses: Map<String, String> = emptyMap()
+    val operatorStatuses: Map<String, String> = emptyMap(),
+    val failedOperators: List<String> = emptyList()
 )
 
 object TransitRetryPolicy {

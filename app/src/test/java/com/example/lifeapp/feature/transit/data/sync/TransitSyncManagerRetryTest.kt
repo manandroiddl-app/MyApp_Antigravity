@@ -8,6 +8,8 @@ import com.example.lifeapp.feature.transit.data.local.entity.TransitOperatorEnti
 import com.example.lifeapp.feature.transit.data.local.entity.TransitSyncStateEntity
 import com.example.lifeapp.feature.transit.data.sync.fetcher.OperatorSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.util.TransitConnectivityChecker
+import com.example.lifeapp.feature.transit.ui.MULTIPLE_FAILURES_LABEL
+import com.example.lifeapp.feature.transit.ui.formatFailureTrailingInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -44,6 +46,8 @@ class TransitSyncManagerRetryTest {
         }
         override suspend fun getLatestSuccessTimestamp(): Long? =
             states.values.filter { it.status == TransitSyncStatus.SUCCESS }.mapNotNull { it.lastSuccessAt }.maxOrNull()
+        override suspend fun getFailedOperatorCodes(): List<String> =
+            states.values.filter { it.status == TransitSyncStatus.FAILED }.map { it.operatorCode }.distinct()
         override suspend fun markStaleSyncingAsFailed(reason: String): Int {
             var count = 0
             states.keys.toList().forEach { key ->
@@ -168,6 +172,7 @@ class TransitSyncManagerRetryTest {
         assertEquals(3, events.take(3).count { it.startsWith("pass1:") })
         assertEquals(listOf("pass2:KMB", "pass2:NLB"), events.drop(3))
         assertTrue(manager.uiState.value.completionMessage.orEmpty().contains("成功 3/3"))
+        assertTrue(manager.uiState.value.failedOperators.isEmpty())
     }
 
     @Test
@@ -203,6 +208,7 @@ class TransitSyncManagerRetryTest {
 
         assertEquals(SyncRunOutcome.PARTIAL_OR_FAILED, outcome)
         assertEquals(0, kmb.retryCalls)
+        assertEquals(listOf("KMB"), manager.uiState.value.failedOperators)
     }
 
     @Test
@@ -255,5 +261,37 @@ class TransitSyncManagerRetryTest {
         assertEquals(TransitSyncStatus.FAILED, dao.get("KMB", TransitDatasets.ROUTES)?.status)
         assertEquals(TransitSyncManager.STALE_SYNCING_REASON, dao.get("KMB", TransitDatasets.ROUTES)?.lastError)
         assertEquals(TransitSyncStatus.SUCCESS, dao.get("CTB", TransitDatasets.ROUTES)?.status)
+    }
+
+    @Test
+    fun `refreshPersistedStatus loads enabled failed operators in rollout order`() = runBlocking {
+        val dao = FakeSyncStateDao()
+        dao.upsert(TransitSyncStateEntity("NLB", TransitDatasets.STOPS, TransitSyncStatus.FAILED, lastSuccessAt = 100L))
+        dao.upsert(TransitSyncStateEntity("CTB", TransitDatasets.ROUTES, TransitSyncStatus.FAILED, lastSuccessAt = 200L))
+        dao.upsert(TransitSyncStateEntity("GMB", TransitDatasets.ROUTES, TransitSyncStatus.FAILED, lastSuccessAt = 300L))
+        dao.upsert(TransitSyncStateEntity("KMB", TransitDatasets.ROUTES, TransitSyncStatus.SUCCESS, lastSuccessAt = 400L))
+
+        val manager = TransitSyncManager(
+            operatorDao = FakeOperatorDao(),
+            syncStateDao = dao,
+            fetchers = emptyList(),
+            scheduler = FakeScheduler(),
+            connectivityChecker = FakeConnectivityChecker(online = true),
+            enabledOperatorsProvider = { listOf("KMB", "CTB", "NLB") },
+            finalRetryCooldownMs = 0L,
+            runStartupRecovery = false
+        )
+
+        manager.refreshPersistedStatus()
+
+        assertEquals(listOf("CTB", "NLB"), manager.uiState.value.failedOperators)
+        assertEquals(400L, manager.uiState.value.lastSuccessAt)
+    }
+
+    @Test
+    fun `formatFailureTrailingInfo formats single two and many failed operators`() {
+        assertEquals("CTB 部份資料更新失敗", formatFailureTrailingInfo(listOf("CTB")))
+        assertEquals("KMB/CTB 部份更新失敗", formatFailureTrailingInfo(listOf("KMB", "CTB")))
+        assertEquals(MULTIPLE_FAILURES_LABEL, formatFailureTrailingInfo(listOf("KMB", "CTB", "NLB")))
     }
 }

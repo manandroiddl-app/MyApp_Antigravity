@@ -33,6 +33,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,7 +59,9 @@ data class StandardScreenUiConfig(
     val title: String,
     val trailingInfo: String? = null,
     val isRefreshing: Boolean = false,
-    val onRefresh: () -> Unit = {}
+    val onRefresh: () -> Unit = {},
+    val trailingInfoColor: Color = TextGray,
+    val trailingInfoOverflowFallback: String? = null
 )
 
 /**
@@ -74,6 +80,8 @@ fun StandardScreenScaffold(
     modifier: Modifier = Modifier,
     showHubButton: Boolean = true,
     containerColor: Color = BackgroundLight,
+    trailingInfoColor: Color = TextGray,
+    trailingInfoOverflowFallback: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     Scaffold(
@@ -81,7 +89,9 @@ fun StandardScreenScaffold(
         topBar = {
             StandardTopBar(
                 title = title,
-                trailingInfo = trailingInfo
+                trailingInfo = trailingInfo,
+                trailingInfoColor = trailingInfoColor,
+                trailingInfoOverflowFallback = trailingInfoOverflowFallback
             )
         },
         bottomBar = {
@@ -113,7 +123,9 @@ fun StandardScreenScaffold(
 fun StandardTopBar(
     title: String,
     trailingInfo: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailingInfoColor: Color = TextGray,
+    trailingInfoOverflowFallback: String? = null
 ) {
     Surface(
         color = Color.White,
@@ -148,14 +160,30 @@ fun StandardTopBar(
                 )
 
                 if (!trailingInfo.isNullOrBlank()) {
+                    var useFallback by remember(trailingInfo, trailingInfoOverflowFallback) {
+                        mutableStateOf(false)
+                    }
+                    val displayText = if (useFallback && !trailingInfoOverflowFallback.isNullOrBlank()) {
+                        trailingInfoOverflowFallback
+                    } else {
+                        trailingInfo
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = trailingInfo,
-                        color = TextGray,
+                        text = displayText,
+                        color = trailingInfoColor,
                         fontSize = 12.sp,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result ->
+                            if (!useFallback &&
+                                !trailingInfoOverflowFallback.isNullOrBlank() &&
+                                result.hasVisualOverflow
+                            ) {
+                                useFallback = true
+                            }
+                        },
                         modifier = Modifier.widthIn(max = maxTrailingWidth)
                     )
                 }
