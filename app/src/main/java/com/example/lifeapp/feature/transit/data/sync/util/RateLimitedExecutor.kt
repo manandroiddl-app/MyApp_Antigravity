@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.withLock
 import retrofit2.Response
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,12 +22,16 @@ import javax.inject.Singleton
  *   even after a higher-concurrency caller already used the same host.
  * - Multiple operators sharing a host (e.g., CTB + NLB on `rt.data.gov.hk`) never exceed
  *   the combined host ceiling and never permanently shrink each other's concurrency.
+ * - Gates are released while sleeping during retry backoff so a single slow/failing call
+ *   never stalls healthy requests, while host-level `cooldownUntilMs` coordinates pauses
+ *   across all callers on a throttled host (403 / 429 / `Retry-After`).
  */
 @Singleton
 class RateLimitedExecutor @Inject constructor() {
 
     private val bucketGates = ConcurrentHashMap<String, ConcurrencyGate>()
     private val hostGates = ConcurrentHashMap<String, ConcurrencyGate>()
+    private val hostCooldownUntilMs = ConcurrentHashMap<String, AtomicLong>()
 
     /**
      * Cancellation-safe dynamic concurrency gate.
@@ -92,6 +97,40 @@ class RateLimitedExecutor @Inject constructor() {
         }
     }
 
+    private suspend fun awaitHostCooldown(host: String) {
+        val tracker = hostCooldownUntilMs[host] ?: return
+        while (true) {
+            val remainingMs = tracker.get() - System.currentTimeMillis()
+            if (remainingMs <= 0L) return
+            delay(remainingMs)
+        }
+    }
+
+    private fun recordHostCooldown(host: String, waitMs: Long) {
+        if (waitMs <= 0L) return
+        val targetUntil = System.currentTimeMillis() + waitMs
+        val tracker = hostCooldownUntilMs.computeIfAbsent(host) { AtomicLong(0L) }
+        tracker.accumulateAndGet(targetUntil, ::maxOf)
+    }
+
+    private fun computeBackoffMs(
+        attempt: Int,
+        baseDelayMs: Long,
+        maxDelayMs: Long,
+        linearBackoff: Boolean,
+        retryAfterSeconds: Long? = null
+    ): Long {
+        val rawWaitMs = if (retryAfterSeconds != null && retryAfterSeconds > 0L) {
+            retryAfterSeconds * 1000L
+        } else if (linearBackoff) {
+            baseDelayMs * attempt
+        } else {
+            val shift = (attempt - 1).coerceAtMost(20)
+            baseDelayMs * (1L shl shift)
+        }
+        return rawWaitMs.coerceAtMost(maxDelayMs)
+    }
+
     suspend fun <T> execute(
         host: String,
         maxConcurrency: Int = 3,
@@ -121,48 +160,64 @@ class RateLimitedExecutor @Inject constructor() {
         }
         hostGate.updateLimit(effectiveHostLimit, allowDecrease = false)
 
-        // Strict acquisition order: bucketGate -> hostGate (released in reverse) prevents deadlock.
-        bucketGate.acquire()
-        try {
-            hostGate.acquire()
+        var attempt = 0
+        while (true) {
+            attempt++
+            awaitHostCooldown(host)
+
+            var outcome: Response<T>? = null
+            var retryWaitMs: Long? = null
+            var retryStatusCode = 0
+
+            // Strict acquisition order: bucketGate -> hostGate (released in reverse) prevents deadlock.
+            // Both gates are released BEFORE sleeping in retry backoff so other callers stay unblocked.
+            bucketGate.acquire()
             try {
-                var attempt = 0
-                while (true) {
-                    attempt++
+                hostGate.acquire()
+                try {
                     try {
                         val response = block()
                         val code = response.code()
                         val shouldRetry = code in retryStatusCodes && attempt < maxAttempts
-                        if (!shouldRetry) return response
-
-                        val retryAfterSeconds = response.headers()["Retry-After"]?.toLongOrNull()
-                        val rawWaitMs = if (retryAfterSeconds != null && retryAfterSeconds > 0) {
-                            retryAfterSeconds * 1000L
-                        } else if (linearBackoff) {
-                            baseDelayMs * attempt
+                        if (!shouldRetry) {
+                            outcome = response
                         } else {
-                            baseDelayMs * (1L shl (attempt - 1))
+                            val retryAfterSeconds = response.headers()["Retry-After"]?.trim()?.toLongOrNull()
+                            val waitMs = computeBackoffMs(
+                                attempt = attempt,
+                                baseDelayMs = baseDelayMs,
+                                maxDelayMs = maxDelayMs,
+                                linearBackoff = linearBackoff,
+                                retryAfterSeconds = retryAfterSeconds
+                            )
+                            if (code == 403 || code == 429 || (retryAfterSeconds != null && retryAfterSeconds > 0L)) {
+                                recordHostCooldown(host, waitMs)
+                            }
+                            retryStatusCode = code
+                            retryWaitMs = waitMs
                         }
-                        val waitMs = rawWaitMs.coerceAtMost(maxDelayMs)
-                        onRetry?.invoke(attempt, code, waitMs)
-                        delay(waitMs)
                     } catch (e: IOException) {
                         if (attempt >= maxAttempts) throw e
-                        val rawWaitMs = if (linearBackoff) {
-                            baseDelayMs * attempt
-                        } else {
-                            baseDelayMs * (1L shl (attempt - 1))
-                        }
-                        val waitMs = rawWaitMs.coerceAtMost(maxDelayMs)
-                        onRetry?.invoke(attempt, -1, waitMs)
-                        delay(waitMs)
+                        val waitMs = computeBackoffMs(
+                            attempt = attempt,
+                            baseDelayMs = baseDelayMs,
+                            maxDelayMs = maxDelayMs,
+                            linearBackoff = linearBackoff
+                        )
+                        retryStatusCode = -1
+                        retryWaitMs = waitMs
                     }
+                } finally {
+                    hostGate.release()
                 }
             } finally {
-                hostGate.release()
+                bucketGate.release()
             }
-        } finally {
-            bucketGate.release()
+
+            if (outcome != null) return outcome
+            val waitMs = retryWaitMs ?: error("Expected retryWaitMs when outcome is null")
+            onRetry?.invoke(attempt, retryStatusCode, waitMs)
+            delay(waitMs)
         }
     }
 

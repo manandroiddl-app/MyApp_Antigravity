@@ -1,6 +1,9 @@
 package com.example.lifeapp.feature.transit.data.sync
 
 import com.example.lifeapp.feature.transit.data.local.entity.TransitOperatorEntity
+import com.example.lifeapp.feature.transit.data.local.entity.TransitRouteEntity
+import com.example.lifeapp.feature.transit.data.local.entity.TransitSyncStateEntity
+import com.example.lifeapp.feature.transit.data.remote.ctb.CtbRouteDto
 
 enum class SyncMode {
     FULL_REFRESH,
@@ -22,19 +25,103 @@ object TransitSyncStatus {
     const val FAILED = "FAILED"
 }
 
+/**
+ * Operator-specific payload capturing only the datasets or keys that failed with a
+ * retryable error in Pass 1, allowing Pass 2 to recover them sequentially without
+ * re-fetching already-succeeded items.
+ */
+sealed interface PendingRetryPlan {
+    val operatorCode: String
+    val syncStartAt: Long
+
+    data class Kmb(
+        override val operatorCode: String = "KMB",
+        override val syncStartAt: Long,
+        val failedDatasets: Set<String>,
+        val prevRoutesState: TransitSyncStateEntity?,
+        val prevStopsState: TransitSyncStateEntity?,
+        val prevRouteStopsState: TransitSyncStateEntity?
+    ) : PendingRetryPlan
+
+    data class Ctb(
+        override val operatorCode: String = "CTB",
+        override val syncStartAt: Long,
+        val fullRetry: Boolean,
+        val failedRouteStopKeys: Set<String> = emptySet(),
+        val failedStopIds: Set<String> = emptySet(),
+        val nonRetryableRouteStopErrors: Map<String, String> = emptyMap(),
+        val nonRetryableStopErrors: Map<String, String> = emptyMap(),
+        val masterRoutesByNo: Map<String, CtbRouteDto> = emptyMap(),
+        val routesRemoteTs: String? = null,
+        val routesEtag: String? = null,
+        val companyUrl: String? = null,
+        val prevRouteCount: Int = 0,
+        val prevRouteStopCount: Int = 0,
+        val prevStopCount: Int = 0,
+        val prevRoutesState: TransitSyncStateEntity? = null,
+        val prevStopsState: TransitSyncStateEntity? = null,
+        val prevRouteStopsState: TransitSyncStateEntity? = null
+    ) : PendingRetryPlan
+
+    data class Nlb(
+        override val operatorCode: String = "NLB",
+        override val syncStartAt: Long,
+        val fullRetry: Boolean,
+        val failedRouteIds: Set<String> = emptySet(),
+        val nonRetryableRouteErrors: Map<String, String> = emptyMap(),
+        val routesById: Map<String, TransitRouteEntity> = emptyMap(),
+        val routesEtag: String? = null,
+        val prevStopCount: Int = 0,
+        val prevRouteStopCount: Int = 0,
+        val prevRoutesState: TransitSyncStateEntity? = null,
+        val prevStopsState: TransitSyncStateEntity? = null,
+        val prevRouteStopsState: TransitSyncStateEntity? = null
+    ) : PendingRetryPlan
+}
+
 data class OperatorSyncResult(
     val operatorCode: String,
     val succeeded: Boolean,
     val summary: String,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val retryPlan: PendingRetryPlan? = null,
+    val hasRetryableFailures: Boolean = false,
+    val recoveredByRetry: Boolean = false
 )
+
+enum class SyncRunOutcome {
+    SUCCESS,
+    PARTIAL_OR_FAILED,
+    RETRYABLE_OFFLINE,
+    ALREADY_RUNNING
+}
 
 data class TransitSyncUiState(
     val isSyncing: Boolean = false,
     val progressLabel: String? = null,
     val lastSuccessAt: Long? = null,
-    val completionMessage: String? = null
+    val completionMessage: String? = null,
+    val operatorStatuses: Map<String, String> = emptyMap()
 )
+
+object TransitRetryPolicy {
+    val RETRYABLE_HTTP_CODES: Set<Int> = setOf(403, 429, 500, 502, 503, 504)
+
+    fun isRetryableHttpCode(code: Int): Boolean = code in RETRYABLE_HTTP_CODES
+
+    /**
+     * Parses a short status token emitted by fetchers (e.g. "429", "404", "SocketTimeoutException", "empty").
+     */
+    fun isRetryableFailureToken(token: String): Boolean {
+        val trimmed = token.trim()
+        val numericCode = trimmed.toIntOrNull()
+        if (numericCode != null) {
+            return isRetryableHttpCode(numericCode)
+        }
+        // Non-numeric failure reasons from fetchers are IO/network exceptions or empty payloads.
+        return trimmed.isNotEmpty()
+    }
+}
 
 object TransitOperatorCatalog {
 

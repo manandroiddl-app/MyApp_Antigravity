@@ -26,4 +26,14 @@ interface TransitSyncStateDao {
 
     @Query("SELECT MAX(last_success_at) FROM transit_sync_state WHERE status = 'SUCCESS'")
     suspend fun getLatestSuccessTimestamp(): Long?
+
+    @Query(
+        """
+        UPDATE transit_sync_state
+        SET status = 'FAILED',
+            last_error = COALESCE(NULLIF(last_error, ''), :reason)
+        WHERE status = 'SYNCING'
+        """
+    )
+    suspend fun markStaleSyncingAsFailed(reason: String): Int
 }

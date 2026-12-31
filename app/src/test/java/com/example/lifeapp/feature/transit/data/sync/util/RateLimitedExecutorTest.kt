@@ -4,9 +4,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.Response
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class RateLimitedExecutorTest {
@@ -135,5 +140,119 @@ class RateLimitedExecutorTest {
         }.awaitAll()
 
         assertTrue("Expected peak > 2 and <= 5, got ${peak.get()}", peak.get() in 3..5)
+    }
+
+    @Test
+    fun `sleeping retry releases gate so healthy request proceeds immediately`() = runBlocking {
+        val executor = RateLimitedExecutor()
+        val host = "release-on-backoff.example.com"
+        val healthyCompletedBeforeRetry = AtomicBoolean(false)
+        val firstAttemptFailed = AtomicInteger(0)
+
+        val slowJob = async {
+            executor.execute(
+                host = host,
+                maxConcurrency = 1,
+                maxAttempts = 2,
+                baseDelayMs = 250L,
+                maxDelayMs = 250L
+            ) {
+                if (firstAttemptFailed.getAndIncrement() == 0) {
+                    throw IOException("transient timeout")
+                }
+                Response.success("recovered")
+            }
+        }
+
+        // Wait until first attempt fails and enters backoff delay.
+        while (firstAttemptFailed.get() == 0) {
+            delay(5)
+        }
+        delay(15)
+
+        val fastResponse = executor.execute(
+            host = host,
+            maxConcurrency = 1,
+            maxAttempts = 1
+        ) {
+            healthyCompletedBeforeRetry.set(true)
+            Response.success("fast")
+        }
+
+        assertEquals("fast", fastResponse.body())
+        assertTrue(
+            "Expected healthy request to finish while failing request slept in IOException backoff",
+            healthyCompletedBeforeRetry.get()
+        )
+        assertEquals("recovered", slowJob.await().body())
+    }
+
+    @Test
+    fun `429 triggers shared host cooldown for concurrent caller`() = runBlocking {
+        val executor = RateLimitedExecutor()
+        val host = "shared-throttle.example.com"
+        val firstHit = AtomicInteger(0)
+        var secondElapsedMs = 0L
+
+        val throttledJob = async {
+            executor.execute(
+                host = host,
+                maxConcurrency = 2,
+                limiterKey = "opA",
+                hostMaxConcurrency = 2,
+                maxAttempts = 2,
+                baseDelayMs = 200L,
+                maxDelayMs = 200L
+            ) {
+                if (firstHit.getAndIncrement() == 0) {
+                    Response.error<String>(429, "too many".toResponseBody("text/plain".toMediaType()))
+                } else {
+                    Response.success("ok-a")
+                }
+            }
+        }
+
+        while (firstHit.get() == 0) {
+            delay(5)
+        }
+        delay(20)
+
+        val start = System.currentTimeMillis()
+        val peerResponse = executor.execute(
+            host = host,
+            maxConcurrency = 2,
+            limiterKey = "opB",
+            hostMaxConcurrency = 2,
+            maxAttempts = 1
+        ) {
+            Response.success("ok-b")
+        }
+        secondElapsedMs = System.currentTimeMillis() - start
+
+        assertEquals("ok-b", peerResponse.body())
+        assertEquals("ok-a", throttledJob.await().body())
+        assertTrue(
+            "Expected peer caller to respect host 429 cooldown (>= 120ms), got ${secondElapsedMs}ms",
+            secondElapsedMs >= 120L
+        )
+    }
+
+    @Test
+    fun `non-retryable 404 returns immediately without retry`() = runBlocking {
+        val executor = RateLimitedExecutor()
+        val attempts = AtomicInteger(0)
+
+        val response = executor.execute(
+            host = "not-found.example.com",
+            maxConcurrency = 1,
+            maxAttempts = 4,
+            baseDelayMs = 500L
+        ) {
+            attempts.incrementAndGet()
+            Response.error<String>(404, "missing".toResponseBody("text/plain".toMediaType()))
+        }
+
+        assertEquals(404, response.code())
+        assertEquals(1, attempts.get())
     }
 }

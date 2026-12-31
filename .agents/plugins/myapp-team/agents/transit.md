@@ -74,17 +74,24 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncConfig.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncModels.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncManager.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncScheduler.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncWorker.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/OperatorSyncFetcher.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/CtbSyncFetcher.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/KmbSyncFetcher.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/fetcher/NlbSyncFetcher.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/TransitKeyUtils.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/LenientJsonParsers.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/CsvParser.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/RateLimitedExecutor.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/TransitConnectivityChecker.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/ui/TransitViewModel.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/ui/TransitScreen.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/util/TransitKeyUtilsTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/util/CsvParserTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncConfigTest.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncManagerRetryTest.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/util/RateLimitedExecutorTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/ctb/CtbJsonParsingTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/kmb/KmbJsonParsingTest.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/nlb/NlbJsonParsingTest.kt`

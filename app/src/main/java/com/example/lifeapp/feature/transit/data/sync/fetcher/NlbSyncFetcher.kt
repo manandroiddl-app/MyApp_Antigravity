@@ -6,13 +6,16 @@ import com.example.lifeapp.feature.transit.data.local.dao.TransitRouteDao
 import com.example.lifeapp.feature.transit.data.local.dao.TransitRouteStopDao
 import com.example.lifeapp.feature.transit.data.local.dao.TransitStopDao
 import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
+import com.example.lifeapp.feature.transit.data.local.entity.TransitRouteEntity
 import com.example.lifeapp.feature.transit.data.local.entity.TransitRouteStopEntity
 import com.example.lifeapp.feature.transit.data.local.entity.TransitStopEntity
 import com.example.lifeapp.feature.transit.data.local.entity.TransitSyncStateEntity
 import com.example.lifeapp.feature.transit.data.remote.nlb.NlbApiService
 import com.example.lifeapp.feature.transit.data.sync.OperatorSyncResult
+import com.example.lifeapp.feature.transit.data.sync.PendingRetryPlan
 import com.example.lifeapp.feature.transit.data.sync.SyncMode
 import com.example.lifeapp.feature.transit.data.sync.TransitDatasets
+import com.example.lifeapp.feature.transit.data.sync.TransitRetryPolicy
 import com.example.lifeapp.feature.transit.data.sync.TransitSyncStatus
 import com.example.lifeapp.feature.transit.data.sync.util.RateLimitedExecutor
 import com.example.lifeapp.feature.transit.data.sync.util.trimmedOrNull
@@ -44,12 +47,16 @@ class NlbSyncFetcher @Inject constructor(
         private const val HOST = "rt.data.gov.hk"
         private const val MAIN_LIMITER_KEY = "NLB:main"
         private const val COOLDOWN_LIMITER_KEY = "NLB:cooldown"
+        private const val FINAL_RETRY_LIMITER_KEY = "NLB:finalRetry"
         private const val MAX_CONCURRENCY = 3
         private const val COOLDOWN_RETRY_CONCURRENCY = 2
+        private const val FINAL_RETRY_CONCURRENCY = 1
         // Shared ceiling across CTB + NLB on rt.data.gov.hk.
         private const val HOST_MAX_CONCURRENCY = 6
         private const val MAX_ATTEMPTS = 5
+        private const val FINAL_RETRY_ATTEMPTS = 3
         private const val BASE_RETRY_DELAY_MS = 1_000L
+        private const val FINAL_RETRY_BASE_DELAY_MS = 2_000L
         private const val MAX_RETRY_DELAY_MS = 15_000L
         private val COOLDOWN_RETRY_DELAYS_MS = listOf(3_000L, 6_000L, 9_000L)
         private const val MAX_ERROR_DETAILS = 25
@@ -76,6 +83,9 @@ class NlbSyncFetcher @Inject constructor(
         val prevRoutesState = syncStateDao.get(operatorCode, TransitDatasets.ROUTES)
         val prevStopsState = syncStateDao.get(operatorCode, TransitDatasets.STOPS)
         val prevRouteStopsState = syncStateDao.get(operatorCode, TransitDatasets.ROUTE_STOPS)
+
+        val prevStopCount = stopDao.countByOperator(operatorCode)
+        val prevRouteStopCount = routeStopDao.countByOperator(operatorCode)
 
         markSyncing(TransitDatasets.ROUTES, prevRoutesState, syncStartAt)
         markSyncing(TransitDatasets.STOPS, prevStopsState, syncStartAt)
@@ -107,7 +117,22 @@ class NlbSyncFetcher @Inject constructor(
                 saveFailed(TransitDatasets.STOPS, prevStopsState, syncStartAt, "跳過：$msg")
                 saveFailed(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt, "跳過：$msg")
             }
-            return OperatorSyncResult(operatorCode, succeeded = false, summary = "NLB: failed", errorMessage = msg)
+            return OperatorSyncResult(
+                operatorCode = operatorCode,
+                succeeded = false,
+                summary = "NLB: failed",
+                errorMessage = msg,
+                retryPlan = PendingRetryPlan.Nlb(
+                    syncStartAt = syncStartAt,
+                    fullRetry = true,
+                    prevStopCount = prevStopCount,
+                    prevRouteStopCount = prevRouteStopCount,
+                    prevRoutesState = prevRoutesState,
+                    prevStopsState = prevStopsState,
+                    prevRouteStopsState = prevRouteStopsState
+                ),
+                hasRetryableFailures = true
+            )
         }
 
         if (routeListResponse.code() == 304 && mode == SyncMode.ONGOING_SYNC && prevRoutesState != null) {
@@ -124,13 +149,32 @@ class NlbSyncFetcher @Inject constructor(
         }
 
         if (!routeListResponse.isSuccessful) {
-            val msg = "HTTP ${routeListResponse.code()} ${routeListResponse.message()}"
+            val code = routeListResponse.code()
+            val retryable = TransitRetryPolicy.isRetryableHttpCode(code)
+            val msg = "HTTP $code ${routeListResponse.message()}"
             database.withTransaction {
                 saveFailed(TransitDatasets.ROUTES, prevRoutesState, syncStartAt, msg)
                 saveFailed(TransitDatasets.STOPS, prevStopsState, syncStartAt, "跳過：$msg")
                 saveFailed(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt, "跳過：$msg")
             }
-            return OperatorSyncResult(operatorCode, succeeded = false, summary = "NLB: failed", errorMessage = msg)
+            return OperatorSyncResult(
+                operatorCode = operatorCode,
+                succeeded = false,
+                summary = "NLB: failed",
+                errorMessage = msg,
+                retryPlan = if (retryable) {
+                    PendingRetryPlan.Nlb(
+                        syncStartAt = syncStartAt,
+                        fullRetry = true,
+                        prevStopCount = prevStopCount,
+                        prevRouteStopCount = prevRouteStopCount,
+                        prevRoutesState = prevRoutesState,
+                        prevStopsState = prevStopsState,
+                        prevRouteStopsState = prevRouteStopsState
+                    )
+                } else null,
+                hasRetryableFailures = retryable
+            )
         }
 
         val routesEtag = routeListResponse.headers()["ETag"].trimmedOrNull()
@@ -150,57 +194,6 @@ class NlbSyncFetcher @Inject constructor(
         val allRouteStops = Collections.synchronizedList(mutableListOf<TransitRouteStopEntity>())
         val failedRouteIds = ConcurrentHashMap<String, String>()
 
-        suspend fun fetchStopsForRouteId(
-            routeId: String,
-            limiterKey: String,
-            maxConcurrency: Int,
-            maxAttempts: Int,
-            baseDelayMs: Long
-        ): String? {
-            val route = routeById[routeId] ?: return null
-            return try {
-                val response = rateLimitedExecutor.execute(
-                    host = HOST,
-                    maxConcurrency = maxConcurrency,
-                    limiterKey = limiterKey,
-                    hostMaxConcurrency = HOST_MAX_CONCURRENCY,
-                    maxAttempts = maxAttempts,
-                    baseDelayMs = baseDelayMs,
-                    maxDelayMs = MAX_RETRY_DELAY_MS
-                ) {
-                    apiService.getStopsForRoute(routeId = routeId)
-                }
-                if (response.isSuccessful) {
-                    val rawStops = response.body()?.stops.orEmpty()
-                    val routeStops = mutableListOf<TransitRouteStopEntity>()
-                    rawStops.forEachIndexed { index, dto ->
-                        dto.toStopEntity(syncStartAt)?.let { stop ->
-                            stopsById.merge(stop.stopId, stop) { existing, incoming ->
-                                // Prefer records that carry WGS84 coordinates.
-                                if (existing.lat != null && existing.lng != null) existing else incoming
-                            }
-                        }
-                        dto.toRouteStopEntity(
-                            routeNo = route.routeNo,
-                            routeId = routeId,
-                            seq = index + 1,
-                            syncStartAt = syncStartAt
-                        )?.let { routeStops.add(it) }
-                    }
-                    if (routeStops.isNotEmpty()) {
-                        allRouteStops.addAll(routeStops)
-                    }
-                    null
-                } else {
-                    response.code().toString()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                e.javaClass.simpleName
-            }
-        }
-
         if (totalRoutes > 0) {
             onProgress("NLB 站 0/$totalRoutes")
             coroutineScope {
@@ -208,6 +201,10 @@ class NlbSyncFetcher @Inject constructor(
                     async {
                         val failure = fetchStopsForRouteId(
                             routeId = routeId,
+                            routeById = routeById,
+                            syncStartAt = syncStartAt,
+                            stopsById = stopsById,
+                            allRouteStops = allRouteStops,
                             limiterKey = MAIN_LIMITER_KEY,
                             maxConcurrency = MAX_CONCURRENCY,
                             maxAttempts = MAX_ATTEMPTS,
@@ -238,6 +235,10 @@ class NlbSyncFetcher @Inject constructor(
                         async {
                             val failure = fetchStopsForRouteId(
                                 routeId = routeId,
+                                routeById = routeById,
+                                syncStartAt = syncStartAt,
+                                stopsById = stopsById,
+                                allRouteStops = allRouteStops,
                                 limiterKey = COOLDOWN_LIMITER_KEY,
                                 maxConcurrency = COOLDOWN_RETRY_CONCURRENCY,
                                 maxAttempts = 2,
@@ -338,12 +339,206 @@ class NlbSyncFetcher @Inject constructor(
         return if (errors.isEmpty()) {
             OperatorSyncResult(operatorCode, succeeded = true, summary = summary)
         } else {
+            val retryableRoutes = failedRouteIds.filterValues(TransitRetryPolicy::isRetryableFailureToken)
+            val nonRetryableRoutes = failedRouteIds.filterKeys { it !in retryableRoutes }
+            val hasRetryable = retryableRoutes.isNotEmpty()
+
+            val retryPlan = if (hasRetryable) {
+                PendingRetryPlan.Nlb(
+                    syncStartAt = syncStartAt,
+                    fullRetry = false,
+                    failedRouteIds = retryableRoutes.keys.toSet(),
+                    nonRetryableRouteErrors = nonRetryableRoutes.toMap(),
+                    routesById = routeById,
+                    routesEtag = routesEtag,
+                    prevStopCount = prevStopCount,
+                    prevRouteStopCount = prevRouteStopCount,
+                    prevRoutesState = prevRoutesState,
+                    prevStopsState = prevStopsState,
+                    prevRouteStopsState = prevRouteStopsState
+                )
+            } else null
+
+            OperatorSyncResult(
+                operatorCode = operatorCode,
+                succeeded = false,
+                summary = summary,
+                errorMessage = errors.joinToString("; "),
+                retryPlan = retryPlan,
+                hasRetryableFailures = hasRetryable
+            )
+        }
+    }
+
+    override suspend fun retryPending(
+        plan: PendingRetryPlan,
+        mode: SyncMode,
+        onProgress: (String) -> Unit
+    ): OperatorSyncResult? {
+        if (plan !is PendingRetryPlan.Nlb) return null
+        if (plan.fullRetry) {
+            val retried = sync(mode, plan.syncStartAt, onProgress)
+            return retried.copy(recoveredByRetry = retried.succeeded)
+        }
+
+        val syncStartAt = plan.syncStartAt
+        val stopsById = ConcurrentHashMap<String, TransitStopEntity>()
+        val recoveredRouteStops = Collections.synchronizedList(mutableListOf<TransitRouteStopEntity>())
+        val remainingFailures = ConcurrentHashMap<String, String>().apply {
+            putAll(plan.nonRetryableRouteErrors)
+        }
+
+        val pendingRouteIds = plan.failedRouteIds.sorted()
+        if (pendingRouteIds.isNotEmpty()) {
+            onProgress("重試NLB 站 0/${pendingRouteIds.size}")
+            pendingRouteIds.forEachIndexed { index, routeId ->
+                val failure = fetchStopsForRouteId(
+                    routeId = routeId,
+                    routeById = plan.routesById,
+                    syncStartAt = syncStartAt,
+                    stopsById = stopsById,
+                    allRouteStops = recoveredRouteStops,
+                    limiterKey = FINAL_RETRY_LIMITER_KEY,
+                    maxConcurrency = FINAL_RETRY_CONCURRENCY,
+                    maxAttempts = FINAL_RETRY_ATTEMPTS,
+                    baseDelayMs = FINAL_RETRY_BASE_DELAY_MS
+                )
+                if (failure != null) {
+                    remainingFailures[routeId] = failure
+                }
+                val done = index + 1
+                if (done == 1 || done == pendingRouteIds.size || done % 5 == 0) {
+                    onProgress("重試NLB 站 $done/${pendingRouteIds.size}")
+                }
+            }
+        }
+
+        onProgress("重試NLB 寫入DB")
+        val dedupedStops = stopsById.values.toList()
+        val dedupedRouteStops = recoveredRouteStops.distinctBy {
+            "${it.routeNo}|${it.bound}|${it.serviceType}|${it.seq}"
+        }
+
+        val errors = mutableListOf<String>()
+        val savedRouteCount = routeDao.countByOperator(operatorCode)
+        var savedStopCount = plan.prevStopCount
+        var savedRouteStopCount = plan.prevRouteStopCount
+
+        database.withTransaction {
+            if (dedupedStops.isNotEmpty()) {
+                dedupedStops.chunked(CHUNK_SIZE).forEach { stopDao.upsertAll(it) }
+            }
+            if (dedupedRouteStops.isNotEmpty()) {
+                dedupedRouteStops.chunked(CHUNK_SIZE).forEach { routeStopDao.upsertAll(it) }
+            }
+
+            if (remainingFailures.isEmpty()) {
+                val freshStopCount = stopDao.countSyncedSince(operatorCode, syncStartAt)
+                if (meetsKeepThreshold(freshStopCount, plan.prevStopCount)) {
+                    stopDao.setDisabledByStaleSync(operatorCode, syncStartAt)
+                    savedStopCount = freshStopCount
+                    saveSuccess(TransitDatasets.STOPS, syncStartAt, null, null, savedStopCount)
+                } else {
+                    val msg = "車站數量異常下降 ($freshStopCount < 舊資料 50%)，已保留舊資料"
+                    errors += "STOPS: $msg"
+                    saveFailed(TransitDatasets.STOPS, plan.prevStopsState, syncStartAt, msg)
+                }
+
+                val freshRouteStopCount = routeStopDao.countSyncedSince(operatorCode, syncStartAt)
+                if (meetsKeepThreshold(freshRouteStopCount, plan.prevRouteStopCount)) {
+                    routeStopDao.deleteStaleByOperator(operatorCode, syncStartAt)
+                    savedRouteStopCount = freshRouteStopCount
+                    saveSuccess(TransitDatasets.ROUTE_STOPS, syncStartAt, null, null, savedRouteStopCount)
+                } else {
+                    val msg = "站序數量異常下降 ($freshRouteStopCount < 舊資料 50%)，已保留舊資料"
+                    errors += "ROUTE_STOPS: $msg"
+                    saveFailed(TransitDatasets.ROUTE_STOPS, plan.prevRouteStopsState, syncStartAt, msg)
+                }
+            } else {
+                savedStopCount = stopDao.countByOperator(operatorCode)
+                savedRouteStopCount = routeStopDao.countByOperator(operatorCode)
+                val msg = "${remainingFailures.size} stop-list calls failed after retry; stale prune skipped${formatFailureDetails(remainingFailures)}"
+                errors += "STOPS/ROUTE_STOPS: $msg"
+                saveFailed(TransitDatasets.STOPS, plan.prevStopsState, syncStartAt, msg, rowCountOverride = savedStopCount)
+                saveFailed(TransitDatasets.ROUTE_STOPS, plan.prevRouteStopsState, syncStartAt, msg, rowCountOverride = savedRouteStopCount)
+            }
+        }
+
+        val summary = "NLB: routes=$savedRouteCount, stops=$savedStopCount, routeStops=$savedRouteStopCount"
+        return if (errors.isEmpty()) {
+            OperatorSyncResult(
+                operatorCode = operatorCode,
+                succeeded = true,
+                summary = summary,
+                recoveredByRetry = true
+            )
+        } else {
             OperatorSyncResult(
                 operatorCode = operatorCode,
                 succeeded = false,
                 summary = summary,
                 errorMessage = errors.joinToString("; ")
             )
+        }
+    }
+
+    private fun meetsKeepThreshold(freshCount: Int, previousCount: Int): Boolean {
+        return previousCount == 0 ||
+            (freshCount > 0 && freshCount >= (previousCount * MIN_KEEP_RATIO).toInt())
+    }
+
+    private suspend fun fetchStopsForRouteId(
+        routeId: String,
+        routeById: Map<String, TransitRouteEntity>,
+        syncStartAt: Long,
+        stopsById: ConcurrentHashMap<String, TransitStopEntity>,
+        allRouteStops: MutableList<TransitRouteStopEntity>,
+        limiterKey: String,
+        maxConcurrency: Int,
+        maxAttempts: Int,
+        baseDelayMs: Long
+    ): String? {
+        val route = routeById[routeId] ?: return null
+        return try {
+            val response = rateLimitedExecutor.execute(
+                host = HOST,
+                maxConcurrency = maxConcurrency,
+                limiterKey = limiterKey,
+                hostMaxConcurrency = HOST_MAX_CONCURRENCY,
+                maxAttempts = maxAttempts,
+                baseDelayMs = baseDelayMs,
+                maxDelayMs = MAX_RETRY_DELAY_MS
+            ) {
+                apiService.getStopsForRoute(routeId = routeId)
+            }
+            if (response.isSuccessful) {
+                val rawStops = response.body()?.stops.orEmpty()
+                val routeStops = mutableListOf<TransitRouteStopEntity>()
+                rawStops.forEachIndexed { index, dto ->
+                    dto.toStopEntity(syncStartAt)?.let { stop ->
+                        stopsById.merge(stop.stopId, stop) { existing, incoming ->
+                            // Prefer records that carry WGS84 coordinates.
+                            if (existing.lat != null && existing.lng != null) existing else incoming
+                        }
+                    }
+                    dto.toRouteStopEntity(
+                        routeNo = route.routeNo,
+                        routeId = routeId,
+                        seq = index + 1,
+                        syncStartAt = syncStartAt
+                    )?.let { routeStops.add(it) }
+                }
+                if (routeStops.isNotEmpty()) {
+                    allRouteStops.addAll(routeStops)
+                }
+                null
+            } else {
+                response.code().toString()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.javaClass.simpleName
         }
     }
 

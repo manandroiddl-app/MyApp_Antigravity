@@ -9,8 +9,10 @@ import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
 import com.example.lifeapp.feature.transit.data.local.entity.TransitSyncStateEntity
 import com.example.lifeapp.feature.transit.data.remote.kmb.KmbApiService
 import com.example.lifeapp.feature.transit.data.sync.OperatorSyncResult
+import com.example.lifeapp.feature.transit.data.sync.PendingRetryPlan
 import com.example.lifeapp.feature.transit.data.sync.SyncMode
 import com.example.lifeapp.feature.transit.data.sync.TransitDatasets
+import com.example.lifeapp.feature.transit.data.sync.TransitRetryPolicy
 import com.example.lifeapp.feature.transit.data.sync.TransitSyncStatus
 import com.example.lifeapp.feature.transit.data.sync.util.RateLimitedExecutor
 import kotlinx.coroutines.CancellationException
@@ -40,6 +42,7 @@ class KmbSyncFetcher @Inject constructor(
         private const val KMB_MAX_ATTEMPTS = 5
         private const val KMB_BASE_RETRY_DELAY_MS = 15_000L
         private const val KMB_MAX_RETRY_DELAY_MS = 60_000L
+        private const val KMB_FINAL_RETRY_ATTEMPTS = 3
     }
 
     private sealed interface FetchOutcome<out T> {
@@ -50,7 +53,7 @@ class KmbSyncFetcher @Inject constructor(
         ) : FetchOutcome<T>
 
         data class NotModified(val previousState: TransitSyncStateEntity) : FetchOutcome<Nothing>
-        data class Failed(val message: String) : FetchOutcome<Nothing>
+        data class Failed(val message: String, val retryable: Boolean) : FetchOutcome<Nothing>
     }
 
     override suspend fun sync(
@@ -62,59 +65,118 @@ class KmbSyncFetcher @Inject constructor(
         val prevStopsState = syncStateDao.get(operatorCode, TransitDatasets.STOPS)
         val prevRouteStopsState = syncStateDao.get(operatorCode, TransitDatasets.ROUTE_STOPS)
 
-        markSyncing(TransitDatasets.ROUTES, prevRoutesState, syncStartAt)
-        markSyncing(TransitDatasets.STOPS, prevStopsState, syncStartAt)
-        markSyncing(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt)
+        return syncDatasets(
+            datasets = setOf(TransitDatasets.ROUTES, TransitDatasets.STOPS, TransitDatasets.ROUTE_STOPS),
+            mode = mode,
+            syncStartAt = syncStartAt,
+            prevRoutesState = prevRoutesState,
+            prevStopsState = prevStopsState,
+            prevRouteStopsState = prevRouteStopsState,
+            maxAttempts = KMB_MAX_ATTEMPTS,
+            isFinalRetry = false,
+            onProgress = onProgress
+        )
+    }
+
+    override suspend fun retryPending(
+        plan: PendingRetryPlan,
+        mode: SyncMode,
+        onProgress: (String) -> Unit
+    ): OperatorSyncResult? {
+        if (plan !is PendingRetryPlan.Kmb || plan.failedDatasets.isEmpty()) return null
+        return syncDatasets(
+            datasets = plan.failedDatasets,
+            mode = mode,
+            syncStartAt = plan.syncStartAt,
+            prevRoutesState = plan.prevRoutesState,
+            prevStopsState = plan.prevStopsState,
+            prevRouteStopsState = plan.prevRouteStopsState,
+            maxAttempts = KMB_FINAL_RETRY_ATTEMPTS,
+            isFinalRetry = true,
+            onProgress = onProgress
+        )
+    }
+
+    private suspend fun syncDatasets(
+        datasets: Set<String>,
+        mode: SyncMode,
+        syncStartAt: Long,
+        prevRoutesState: TransitSyncStateEntity?,
+        prevStopsState: TransitSyncStateEntity?,
+        prevRouteStopsState: TransitSyncStateEntity?,
+        maxAttempts: Int,
+        isFinalRetry: Boolean,
+        onProgress: (String) -> Unit
+    ): OperatorSyncResult {
+        val fetchRoutes = TransitDatasets.ROUTES in datasets
+        val fetchStops = TransitDatasets.STOPS in datasets
+        val fetchRouteStops = TransitDatasets.ROUTE_STOPS in datasets
+
+        if (fetchRoutes) markSyncing(TransitDatasets.ROUTES, prevRoutesState, syncStartAt)
+        if (fetchStops) markSyncing(TransitDatasets.STOPS, prevStopsState, syncStartAt)
+        if (fetchRouteStops) markSyncing(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt)
+
+        val prefix = if (isFinalRetry) "重試KMB" else "KMB"
 
         // All network calls & JSON parsing happen OUTSIDE any DB write transaction so
         // existing Room rows stay 100% visible throughout the refresh.
-        onProgress("KMB 路線")
-        val routesOutcome = fetchDataset(
-            label = "KMB 路線",
-            ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevRoutesState?.etag else null,
-            previousState = prevRoutesState,
-            onProgress = onProgress,
-            call = { header -> apiService.getRoutes(header) },
-            transform = { body ->
-                val items = body.data.orEmpty()
-                    .mapNotNull { it.toEntity(syncStartAt) }
-                    .distinctBy { it.routeKey }
-                items to body.generatedTimestamp?.trim()?.ifBlank { null }
-            }
-        )
+        val routesOutcome = if (fetchRoutes) {
+            onProgress("$prefix 路線")
+            fetchDataset(
+                label = "$prefix 路線",
+                ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevRoutesState?.etag else null,
+                previousState = prevRoutesState,
+                maxAttempts = maxAttempts,
+                onProgress = onProgress,
+                call = { header -> apiService.getRoutes(header) },
+                transform = { body ->
+                    val items = body.data.orEmpty()
+                        .mapNotNull { it.toEntity(syncStartAt) }
+                        .distinctBy { it.routeKey }
+                    items to body.generatedTimestamp?.trim()?.ifBlank { null }
+                }
+            )
+        } else null
 
-        onProgress("KMB 車站")
-        val stopsOutcome = fetchDataset(
-            label = "KMB 車站",
-            ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevStopsState?.etag else null,
-            previousState = prevStopsState,
-            onProgress = onProgress,
-            call = { header -> apiService.getStops(header) },
-            transform = { body ->
-                val items = body.data.orEmpty()
-                    .mapNotNull { it.toEntity(syncStartAt) }
-                    .distinctBy { it.stopId }
-                items to body.generatedTimestamp?.trim()?.ifBlank { null }
-            }
-        )
+        val stopsOutcome = if (fetchStops) {
+            onProgress("$prefix 車站")
+            fetchDataset(
+                label = "$prefix 車站",
+                ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevStopsState?.etag else null,
+                previousState = prevStopsState,
+                maxAttempts = maxAttempts,
+                onProgress = onProgress,
+                call = { header -> apiService.getStops(header) },
+                transform = { body ->
+                    val items = body.data.orEmpty()
+                        .mapNotNull { it.toEntity(syncStartAt) }
+                        .distinctBy { it.stopId }
+                    items to body.generatedTimestamp?.trim()?.ifBlank { null }
+                }
+            )
+        } else null
 
-        onProgress("KMB 站序")
-        val routeStopsOutcome = fetchDataset(
-            label = "KMB 站序",
-            ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevRouteStopsState?.etag else null,
-            previousState = prevRouteStopsState,
-            onProgress = onProgress,
-            call = { header -> apiService.getRouteStops(header) },
-            transform = { body ->
-                val items = body.data.orEmpty()
-                    .mapNotNull { it.toEntity(syncStartAt) }
-                    .distinctBy { "${it.routeNo}|${it.bound}|${it.serviceType}|${it.seq}" }
-                items to body.generatedTimestamp?.trim()?.ifBlank { null }
-            }
-        )
+        val routeStopsOutcome = if (fetchRouteStops) {
+            onProgress("$prefix 站序")
+            fetchDataset(
+                label = "$prefix 站序",
+                ifNoneMatch = if (mode == SyncMode.ONGOING_SYNC) prevRouteStopsState?.etag else null,
+                previousState = prevRouteStopsState,
+                maxAttempts = maxAttempts,
+                onProgress = onProgress,
+                call = { header -> apiService.getRouteStops(header) },
+                transform = { body ->
+                    val items = body.data.orEmpty()
+                        .mapNotNull { it.toEntity(syncStartAt) }
+                        .distinctBy { "${it.routeNo}|${it.bound}|${it.serviceType}|${it.seq}" }
+                    items to body.generatedTimestamp?.trim()?.ifBlank { null }
+                }
+            )
+        } else null
 
-        onProgress("KMB 寫入DB")
+        onProgress("$prefix 寫入DB")
         val errors = mutableListOf<String>()
+        val retryableFailedDatasets = linkedSetOf<String>()
         var routeCount = prevRoutesState?.rowCount ?: 0
         var stopCount = prevStopsState?.rowCount ?: 0
         var routeStopCount = prevRouteStopsState?.rowCount ?: 0
@@ -157,8 +219,10 @@ class KmbSyncFetcher @Inject constructor(
                 }
                 is FetchOutcome.Failed -> {
                     errors += "ROUTES: ${routesOutcome.message}"
+                    if (routesOutcome.retryable) retryableFailedDatasets += TransitDatasets.ROUTES
                     saveFailed(TransitDatasets.ROUTES, prevRoutesState, syncStartAt, routesOutcome.message)
                 }
+                null -> Unit
             }
 
             when (stopsOutcome) {
@@ -197,8 +261,10 @@ class KmbSyncFetcher @Inject constructor(
                 }
                 is FetchOutcome.Failed -> {
                     errors += "STOPS: ${stopsOutcome.message}"
+                    if (stopsOutcome.retryable) retryableFailedDatasets += TransitDatasets.STOPS
                     saveFailed(TransitDatasets.STOPS, prevStopsState, syncStartAt, stopsOutcome.message)
                 }
+                null -> Unit
             }
 
             when (routeStopsOutcome) {
@@ -236,20 +302,39 @@ class KmbSyncFetcher @Inject constructor(
                 }
                 is FetchOutcome.Failed -> {
                     errors += "ROUTE_STOPS: ${routeStopsOutcome.message}"
+                    if (routeStopsOutcome.retryable) retryableFailedDatasets += TransitDatasets.ROUTE_STOPS
                     saveFailed(TransitDatasets.ROUTE_STOPS, prevRouteStopsState, syncStartAt, routeStopsOutcome.message)
                 }
+                null -> Unit
             }
         }
 
         val summary = "KMB: routes=$routeCount, stops=$stopCount, routeStops=$routeStopCount"
         return if (errors.isEmpty()) {
-            OperatorSyncResult(operatorCode, succeeded = true, summary = summary)
+            OperatorSyncResult(
+                operatorCode = operatorCode,
+                succeeded = true,
+                summary = summary,
+                recoveredByRetry = isFinalRetry
+            )
         } else {
+            val retryPlan = if (!isFinalRetry && retryableFailedDatasets.isNotEmpty()) {
+                PendingRetryPlan.Kmb(
+                    syncStartAt = syncStartAt,
+                    failedDatasets = retryableFailedDatasets,
+                    prevRoutesState = prevRoutesState,
+                    prevStopsState = prevStopsState,
+                    prevRouteStopsState = prevRouteStopsState
+                )
+            } else null
+
             OperatorSyncResult(
                 operatorCode = operatorCode,
                 succeeded = false,
                 summary = summary,
-                errorMessage = errors.joinToString("; ")
+                errorMessage = errors.joinToString("; "),
+                retryPlan = retryPlan,
+                hasRetryableFailures = retryableFailedDatasets.isNotEmpty()
             )
         }
     }
@@ -258,6 +343,7 @@ class KmbSyncFetcher @Inject constructor(
         label: String,
         ifNoneMatch: String?,
         previousState: TransitSyncStateEntity?,
+        maxAttempts: Int,
         onProgress: (String) -> Unit,
         call: suspend (String?) -> Response<B>,
         transform: (B) -> Pair<List<T>, String?>
@@ -266,7 +352,7 @@ class KmbSyncFetcher @Inject constructor(
             val response = rateLimitedExecutor.execute(
                 host = HOST,
                 maxConcurrency = 1,
-                maxAttempts = KMB_MAX_ATTEMPTS,
+                maxAttempts = maxAttempts,
                 baseDelayMs = KMB_BASE_RETRY_DELAY_MS,
                 maxDelayMs = KMB_MAX_RETRY_DELAY_MS,
                 retryStatusCodes = KMB_RETRY_STATUS_CODES,
@@ -274,7 +360,7 @@ class KmbSyncFetcher @Inject constructor(
                 onRetry = { attempt, statusCode, waitMs ->
                     val seconds = waitMs / 1000L
                     val tag = if (statusCode == 403) "403" else if (statusCode > 0) "$statusCode" else "重試"
-                    onProgress("$label $tag ${seconds}s $attempt/${KMB_MAX_ATTEMPTS - 1}")
+                    onProgress("$label $tag ${seconds}s $attempt/${(maxAttempts - 1).coerceAtLeast(1)}")
                 }
             ) {
                 call(ifNoneMatch)
@@ -285,19 +371,26 @@ class KmbSyncFetcher @Inject constructor(
                 }
                 response.isSuccessful -> {
                     val body = response.body()
-                        ?: return FetchOutcome.Failed("回應內容為空")
+                        ?: return FetchOutcome.Failed("回應內容為空", retryable = true)
                     val (items, remoteTimestamp) = transform(body)
                     val etag = response.headers()["ETag"]?.trim()?.ifBlank { null }
                     FetchOutcome.Loaded(items, remoteTimestamp, etag)
                 }
                 else -> {
-                    FetchOutcome.Failed("HTTP ${response.code()} ${response.message()}")
+                    val code = response.code()
+                    FetchOutcome.Failed(
+                        message = "HTTP $code ${response.message()}",
+                        retryable = TransitRetryPolicy.isRetryableHttpCode(code)
+                    )
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            FetchOutcome.Failed(e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
+            FetchOutcome.Failed(
+                message = e.localizedMessage?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName,
+                retryable = true
+            )
         }
     }
 

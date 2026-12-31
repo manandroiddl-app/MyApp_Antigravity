@@ -18,6 +18,9 @@ interface TransitRouteStopDao {
     @Query("SELECT COUNT(*) FROM transit_route_stop WHERE operator_code = :operatorCode")
     suspend fun countByOperator(operatorCode: String): Int
 
+    @Query("SELECT COUNT(*) FROM transit_route_stop WHERE operator_code = :operatorCode AND synced_at >= :cutoffSyncedAt")
+    suspend fun countSyncedSince(operatorCode: String, cutoffSyncedAt: Long): Int
+
     @Query(
         """
         SELECT
