@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
@@ -35,7 +36,7 @@ import javax.inject.Singleton
  * when the user switches apps, and automatically retries if offline/killed (Option A).
  *
  * After all enabled operators complete Pass 1, any retryable failures trigger one
- * automatic sequential Pass 2 after a 20-second cool-down so shared hosts are quiet.
+ * automatic sequential Pass 2 after a 60-second cool-down so shared hosts are quiet.
  */
 @Singleton
 class TransitSyncManager internal constructor(
@@ -134,8 +135,8 @@ class TransitSyncManager internal constructor(
     suspend fun runSync(
         mode: SyncMode,
         onNotificationProgress: ((text: String, force: Boolean) -> Unit)? = null
-    ): SyncRunOutcome {
-        if (!syncMutex.tryLock()) return SyncRunOutcome.ALREADY_RUNNING
+    ): SyncRunOutcome = withContext(Dispatchers.IO) {
+        if (!syncMutex.tryLock()) return@withContext SyncRunOutcome.ALREADY_RUNNING
 
         val syncStartAt = System.currentTimeMillis()
         val enabledCodes = enabledOperatorsProvider()
@@ -153,7 +154,7 @@ class TransitSyncManager internal constructor(
                     )
                 }
                 onNotificationProgress?.invoke(offlineMsg, true)
-                return SyncRunOutcome.RETRYABLE_OFFLINE
+                return@withContext SyncRunOutcome.RETRYABLE_OFFLINE
             }
 
             val operatorStatuses = ConcurrentHashMap<String, String>()
@@ -198,7 +199,7 @@ class TransitSyncManager internal constructor(
                         operatorStatuses = emptyMap()
                     )
                 }
-                return SyncRunOutcome.SUCCESS
+                return@withContext SyncRunOutcome.SUCCESS
             }
 
             // Pass 1: Run all enabled operators concurrently. Per-host concurrency limits and
@@ -269,7 +270,7 @@ class TransitSyncManager internal constructor(
                         )
                     }
                     onNotificationProgress?.invoke(msg, true)
-                    return SyncRunOutcome.RETRYABLE_OFFLINE
+                    return@withContext SyncRunOutcome.RETRYABLE_OFFLINE
                 }
 
                 val cooldownSeconds = (finalRetryCooldownMs / 1000L).coerceAtLeast(0L)
@@ -295,7 +296,7 @@ class TransitSyncManager internal constructor(
                         )
                     }
                     onNotificationProgress?.invoke(msg, true)
-                    return SyncRunOutcome.RETRYABLE_OFFLINE
+                    return@withContext SyncRunOutcome.RETRYABLE_OFFLINE
                 }
 
                 for (candidate in retryCandidates) {
@@ -369,7 +370,7 @@ class TransitSyncManager internal constructor(
                     failedOperators = failedOperators
                 )
             }
-            return if (failedCount == 0) SyncRunOutcome.SUCCESS else SyncRunOutcome.PARTIAL_OR_FAILED
+            return@withContext if (failedCount == 0) SyncRunOutcome.SUCCESS else SyncRunOutcome.PARTIAL_OR_FAILED
         } catch (e: CancellationException) {
             _uiState.update { it.copy(isSyncing = false, progressLabel = null) }
             throw e
@@ -382,7 +383,7 @@ class TransitSyncManager internal constructor(
                     completionMessage = "同步失敗：$detail"
                 )
             }
-            return if (!connectivityChecker.isOnline()) {
+            return@withContext if (!connectivityChecker.isOnline()) {
                 SyncRunOutcome.RETRYABLE_OFFLINE
             } else {
                 SyncRunOutcome.PARTIAL_OR_FAILED
@@ -403,7 +404,7 @@ class TransitSyncManager internal constructor(
     }
 
     companion object {
-        const val FINAL_RETRY_COOLDOWN_MS = 20_000L
+        const val FINAL_RETRY_COOLDOWN_MS = 60_000L
         const val STALE_SYNCING_REASON = "上次同步未完成（應用程式可能曾被系統中止）"
         private const val ENQUEUE_GRACE_MS = 2_000L
     }
