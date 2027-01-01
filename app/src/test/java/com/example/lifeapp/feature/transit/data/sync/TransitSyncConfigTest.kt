@@ -8,14 +8,17 @@ import org.junit.Test
 class TransitSyncConfigTest {
 
     @Test
-    fun `round 5 config enables KMB, CTB, NLB, GMB, and MTRB`() {
-        assertEquals(listOf("KMB", "CTB", "NLB", "GMB", "MTRB"), TransitSyncConfig.enabledOperators)
+    fun `round 7 config enables KMB, CTB, NLB, GMB, MTRB, MTR, and LRT`() {
+        assertEquals(
+            listOf("KMB", "CTB", "NLB", "GMB", "MTRB", "MTR", "LRT"),
+            TransitSyncConfig.enabledOperators
+        )
     }
 
     @Test
     fun `operator catalog seeds all 9 operators and flags enabled subset`() {
         val seeded = TransitOperatorCatalog.seedOperators(
-            enabledOperators = setOf("KMB", "CTB", "NLB", "GMB", "MTRB"),
+            enabledOperators = setOf("KMB", "CTB", "NLB", "GMB", "MTRB", "MTR", "LRT"),
             updatedAt = 12345L
         )
         assertEquals(9, seeded.size)
@@ -24,6 +27,8 @@ class TransitSyncConfigTest {
         assertTrue(seeded.first { it.operatorCode == "NLB" }.enabled)
         assertTrue(seeded.first { it.operatorCode == "GMB" }.enabled)
         assertTrue(seeded.first { it.operatorCode == "MTRB" }.enabled)
+        assertTrue(seeded.first { it.operatorCode == "MTR" }.enabled)
+        assertTrue(seeded.first { it.operatorCode == "LRT" }.enabled)
         assertFalse(seeded.first { it.operatorCode == "SUNFERRY" }.enabled)
     }
 }

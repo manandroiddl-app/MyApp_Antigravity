@@ -5,6 +5,8 @@ import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
 import com.example.lifeapp.feature.transit.data.sync.fetcher.CtbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.GmbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.KmbSyncFetcher
+import com.example.lifeapp.feature.transit.data.sync.fetcher.LrtSyncFetcher
+import com.example.lifeapp.feature.transit.data.sync.fetcher.MtrSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.MtrbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.NlbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.OperatorSyncFetcher
@@ -59,12 +61,22 @@ class TransitSyncManager internal constructor(
         nlbSyncFetcher: NlbSyncFetcher,
         gmbSyncFetcher: GmbSyncFetcher,
         mtrbSyncFetcher: MtrbSyncFetcher,
+        mtrSyncFetcher: MtrSyncFetcher,
+        lrtSyncFetcher: LrtSyncFetcher,
         scheduler: TransitSyncScheduler,
         connectivityChecker: TransitConnectivityChecker
     ) : this(
         operatorDao = operatorDao,
         syncStateDao = syncStateDao,
-        fetchers = listOf(kmbSyncFetcher, ctbSyncFetcher, nlbSyncFetcher, gmbSyncFetcher, mtrbSyncFetcher),
+        fetchers = listOf(
+            kmbSyncFetcher,
+            ctbSyncFetcher,
+            nlbSyncFetcher,
+            gmbSyncFetcher,
+            mtrbSyncFetcher,
+            mtrSyncFetcher,
+            lrtSyncFetcher
+        ),
         scheduler = scheduler,
         connectivityChecker = connectivityChecker
     )

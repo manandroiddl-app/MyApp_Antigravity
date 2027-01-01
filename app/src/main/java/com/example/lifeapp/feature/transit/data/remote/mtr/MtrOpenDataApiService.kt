@@ -25,4 +25,16 @@ interface MtrOpenDataApiService {
     suspend fun getMtrBusStops(
         @Header("If-None-Match") ifNoneMatch: String? = null
     ): Response<ResponseBody>
+
+    @Headers("Accept: text/csv, text/plain, */*")
+    @GET("data/mtr_lines_and_stations.csv")
+    suspend fun getMtrLinesAndStations(
+        @Header("If-None-Match") ifNoneMatch: String? = null
+    ): Response<ResponseBody>
+
+    @Headers("Accept: text/csv, text/plain, */*")
+    @GET("data/light_rail_routes_and_stops.csv")
+    suspend fun getLightRailRoutesAndStops(
+        @Header("If-None-Match") ifNoneMatch: String? = null
+    ): Response<ResponseBody>
 }

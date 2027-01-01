@@ -110,6 +110,22 @@ sealed interface PendingRetryPlan {
         val prevStopsState: TransitSyncStateEntity?,
         val prevRouteStopsState: TransitSyncStateEntity?
     ) : PendingRetryPlan
+
+    data class Mtr(
+        override val operatorCode: String = "MTR",
+        override val syncStartAt: Long,
+        val prevRoutesState: TransitSyncStateEntity?,
+        val prevStopsState: TransitSyncStateEntity?,
+        val prevRouteStopsState: TransitSyncStateEntity?
+    ) : PendingRetryPlan
+
+    data class Lrt(
+        override val operatorCode: String = "LRT",
+        override val syncStartAt: Long,
+        val prevRoutesState: TransitSyncStateEntity?,
+        val prevStopsState: TransitSyncStateEntity?,
+        val prevRouteStopsState: TransitSyncStateEntity?
+    ) : PendingRetryPlan
 }
 
 data class OperatorSyncResult(
