@@ -126,6 +126,35 @@ sealed interface PendingRetryPlan {
         val prevStopsState: TransitSyncStateEntity?,
         val prevRouteStopsState: TransitSyncStateEntity?
     ) : PendingRetryPlan
+
+    data class Hkkf(
+        override val operatorCode: String = "HKKF",
+        override val syncStartAt: Long,
+        val fullRetry: Boolean = false,
+        val routeIds: List<String> = emptyList(),
+        val failedPierIds: Set<String> = emptySet(),
+        val failedTimetableKeys: Set<String> = emptySet(), // "routeId|direction"
+        val failedFareRouteIds: Set<String> = emptySet(),
+        val nonRetryableErrors: Map<String, String> = emptyMap(),
+        val prevRoutesState: TransitSyncStateEntity? = null,
+        val prevStopsState: TransitSyncStateEntity? = null,
+        val prevRouteStopsState: TransitSyncStateEntity? = null,
+        val prevTimetablesState: TransitSyncStateEntity? = null,
+        val prevFaresState: TransitSyncStateEntity? = null
+    ) : PendingRetryPlan
+
+    data class SunFerry(
+        override val operatorCode: String = "SUNFERRY",
+        override val syncStartAt: Long,
+        val failedTimetableSlugs: Set<String> = emptySet(),
+        val failedFareSlugs: Set<String> = emptySet(),
+        val nonRetryableErrors: Map<String, String> = emptyMap(),
+        val prevRoutesState: TransitSyncStateEntity? = null,
+        val prevStopsState: TransitSyncStateEntity? = null,
+        val prevRouteStopsState: TransitSyncStateEntity? = null,
+        val prevTimetablesState: TransitSyncStateEntity? = null,
+        val prevFaresState: TransitSyncStateEntity? = null
+    ) : PendingRetryPlan
 }
 
 data class OperatorSyncResult(

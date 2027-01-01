@@ -4,12 +4,14 @@ import com.example.lifeapp.feature.transit.data.local.dao.TransitOperatorDao
 import com.example.lifeapp.feature.transit.data.local.dao.TransitSyncStateDao
 import com.example.lifeapp.feature.transit.data.sync.fetcher.CtbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.GmbSyncFetcher
+import com.example.lifeapp.feature.transit.data.sync.fetcher.HkkfSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.KmbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.LrtSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.MtrSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.MtrbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.NlbSyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.fetcher.OperatorSyncFetcher
+import com.example.lifeapp.feature.transit.data.sync.fetcher.SunFerrySyncFetcher
 import com.example.lifeapp.feature.transit.data.sync.util.TransitConnectivityChecker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +65,8 @@ class TransitSyncManager internal constructor(
         mtrbSyncFetcher: MtrbSyncFetcher,
         mtrSyncFetcher: MtrSyncFetcher,
         lrtSyncFetcher: LrtSyncFetcher,
+        hkkfSyncFetcher: HkkfSyncFetcher,
+        sunFerrySyncFetcher: SunFerrySyncFetcher,
         scheduler: TransitSyncScheduler,
         connectivityChecker: TransitConnectivityChecker
     ) : this(
@@ -75,7 +79,9 @@ class TransitSyncManager internal constructor(
             gmbSyncFetcher,
             mtrbSyncFetcher,
             mtrSyncFetcher,
-            lrtSyncFetcher
+            lrtSyncFetcher,
+            hkkfSyncFetcher,
+            sunFerrySyncFetcher
         ),
         scheduler = scheduler,
         connectivityChecker = connectivityChecker

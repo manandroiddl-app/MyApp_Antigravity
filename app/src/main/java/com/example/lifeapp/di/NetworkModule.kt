@@ -5,9 +5,11 @@ import com.example.lifeapp.config.api.AppConfigApiService
 import com.example.lifeapp.feature.traffic.data.api.TdApiService
 import com.example.lifeapp.feature.transit.data.remote.ctb.CtbApiService
 import com.example.lifeapp.feature.transit.data.remote.gmb.GmbApiService
+import com.example.lifeapp.feature.transit.data.remote.hkkf.HkkfApiService
 import com.example.lifeapp.feature.transit.data.remote.kmb.KmbApiService
 import com.example.lifeapp.feature.transit.data.remote.mtr.MtrOpenDataApiService
 import com.example.lifeapp.feature.transit.data.remote.nlb.NlbApiService
+import com.example.lifeapp.feature.transit.data.remote.sunferry.SunFerryApiService
 import com.example.lifeapp.feature.weather.data.api.HkoApiService
 import com.google.gson.Gson
 import dagger.Module
@@ -35,6 +37,8 @@ object NetworkModule {
     private const val NLB_BASE_URL = "https://rt.data.gov.hk/v2/transport/nlb/"
     private const val GMB_BASE_URL = "https://data.etagmb.gov.hk/"
     private const val MTR_OPEN_DATA_BASE_URL = "https://opendata.mtr.com.hk/"
+    private const val HKKF_BASE_URL = "https://www.hkkfeta.com/"
+    private const val SUNFERRY_BASE_URL = "https://www.sunferry.com.hk/"
 
     @Provides
     @Singleton
@@ -168,6 +172,22 @@ object NetworkModule {
 
     @Provides
     @Singleton
+    @Named("hkkf")
+    fun provideHkkfRetrofit(
+        @Named("transitSync") okHttpClient: OkHttpClient,
+        gson: Gson
+    ): Retrofit = buildRetrofit(HKKF_BASE_URL, okHttpClient, gson)
+
+    @Provides
+    @Singleton
+    @Named("sunFerry")
+    fun provideSunFerryRetrofit(
+        @Named("transitSync") okHttpClient: OkHttpClient,
+        gson: Gson
+    ): Retrofit = buildRetrofit(SUNFERRY_BASE_URL, okHttpClient, gson)
+
+    @Provides
+    @Singleton
     fun provideAppConfigApiService(@Named("config") retrofit: Retrofit): AppConfigApiService {
         return retrofit.create(AppConfigApiService::class.java)
     }
@@ -212,5 +232,17 @@ object NetworkModule {
     @Singleton
     fun provideMtrOpenDataApiService(@Named("mtrOpenData") retrofit: Retrofit): MtrOpenDataApiService {
         return retrofit.create(MtrOpenDataApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideHkkfApiService(@Named("hkkf") retrofit: Retrofit): HkkfApiService {
+        return retrofit.create(HkkfApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideSunFerryApiService(@Named("sunFerry") retrofit: Retrofit): SunFerryApiService {
+        return retrofit.create(SunFerryApiService::class.java)
     }
 }

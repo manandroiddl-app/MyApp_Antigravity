@@ -101,6 +101,9 @@ interface TransitScheduleDao {
     @Query("SELECT COUNT(*) FROM transit_fare WHERE operator_code = :operatorCode")
     suspend fun countFaresByOperator(operatorCode: String): Int
 
+    @Query("SELECT COUNT(*) FROM transit_fare WHERE operator_code = :operatorCode AND synced_at >= :cutoffSyncedAt")
+    suspend fun countFaresSyncedSince(operatorCode: String, cutoffSyncedAt: Long): Int
+
     @Transaction
     suspend fun replaceOperatorFares(
         operatorCode: String,
