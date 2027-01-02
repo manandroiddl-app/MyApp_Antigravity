@@ -64,9 +64,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,6 +99,35 @@ fun RouteSearchTabContent(
 ) {
     val listState = rememberLazyListState()
     var showOperatorSheet by remember { mutableStateOf(false) }
+    var fullSearchFieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = uiState.searchQuery,
+                selection = TextRange(uiState.searchQuery.length)
+            )
+        )
+    }
+
+    val handleFullSearchValueChange: (TextFieldValue) -> Unit = { newValue ->
+        val textChanged = newValue.text != fullSearchFieldValue.text
+        fullSearchFieldValue = newValue
+        if (textChanged) {
+            onFullSearchQueryChange(newValue.text)
+        }
+    }
+    val handleClearQuery: () -> Unit = {
+        fullSearchFieldValue = TextFieldValue(text = "", selection = TextRange.Zero)
+        onClearQueryClick()
+    }
+    val handleSearchModeSelect: (RouteSearchMode) -> Unit = { mode ->
+        if (uiState.searchMode.usesFloatingKeypad && !mode.usesFloatingKeypad) {
+            fullSearchFieldValue = TextFieldValue(
+                text = uiState.searchQuery,
+                selection = TextRange(uiState.searchQuery.length)
+            )
+        }
+        onSearchModeSelect(mode)
+    }
 
     val view = LocalView.current
     val density = LocalDensity.current
@@ -143,8 +174,8 @@ fun RouteSearchTabContent(
                         query = uiState.searchQuery,
                         searchMode = uiState.searchMode,
                         hasOperatorFilter = uiState.selectedOperatorCodes.isNotEmpty(),
-                        onSwitchToWildcard = { onSearchModeSelect(RouteSearchMode.WILDCARD) },
-                        onClearQuery = onClearQueryClick,
+                        onSwitchToWildcard = { handleSearchModeSelect(RouteSearchMode.WILDCARD) },
+                        onClearQuery = handleClearQuery,
                         onClearOperator = onClearOperators
                     )
                 }
@@ -175,6 +206,7 @@ fun RouteSearchTabContent(
 
         RouteSearchControlPanel(
             searchQuery = uiState.searchQuery,
+            fullSearchFieldValue = fullSearchFieldValue,
             searchMode = uiState.searchMode,
             selectedOperatorCodes = uiState.selectedOperatorCodes,
             operatorsByCode = uiState.operatorsByCode,
@@ -182,10 +214,10 @@ fun RouteSearchTabContent(
             letterKeys = uiState.letterKeys,
             otherKeys = uiState.otherKeys,
             onKeypadCharClick = onKeypadCharClick,
-            onFullSearchQueryChange = onFullSearchQueryChange,
+            onFullSearchValueChange = handleFullSearchValueChange,
             onBackspaceClick = onBackspaceClick,
-            onClearQueryClick = onClearQueryClick,
-            onSearchModeSelect = onSearchModeSelect,
+            onClearQueryClick = handleClearQuery,
+            onSearchModeSelect = handleSearchModeSelect,
             onOpenOperatorSheet = { showOperatorSheet = true }
         )
     }
@@ -355,6 +387,7 @@ internal fun TransitBadge(
 @Composable
 private fun RouteSearchControlPanel(
     searchQuery: String,
+    fullSearchFieldValue: TextFieldValue,
     searchMode: RouteSearchMode,
     selectedOperatorCodes: Set<String>,
     operatorsByCode: Map<String, TransitOperatorEntity>,
@@ -362,7 +395,7 @@ private fun RouteSearchControlPanel(
     letterKeys: List<Char>,
     otherKeys: List<Char>,
     onKeypadCharClick: (Char) -> Unit,
-    onFullSearchQueryChange: (String) -> Unit,
+    onFullSearchValueChange: (TextFieldValue) -> Unit,
     onBackspaceClick: () -> Unit,
     onClearQueryClick: () -> Unit,
     onSearchModeSelect: (RouteSearchMode) -> Unit,
@@ -449,18 +482,9 @@ private fun RouteSearchControlPanel(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             } else {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = "搜尋路線/地點/備註",
-                                        color = TextGray,
-                                        fontSize = 13.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
                                 BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = onFullSearchQueryChange,
+                                    value = fullSearchFieldValue,
+                                    onValueChange = onFullSearchValueChange,
                                     singleLine = true,
                                     textStyle = TextStyle(
                                         color = PrimaryDarkBlue,
@@ -474,6 +498,20 @@ private fun RouteSearchControlPanel(
                                             keyboardController?.hide()
                                         }
                                     ),
+                                    decorationBox = { innerTextField ->
+                                        Box(contentAlignment = Alignment.CenterStart) {
+                                            if (fullSearchFieldValue.text.isEmpty()) {
+                                                Text(
+                                                    text = "搜尋路線/地點/備註",
+                                                    color = TextGray,
+                                                    fontSize = 13.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .focusRequester(focusRequester)
@@ -481,7 +519,12 @@ private fun RouteSearchControlPanel(
                             }
                         }
 
-                        if (searchQuery.isNotEmpty()) {
+                        val displayQuery = if (searchMode.usesFloatingKeypad) {
+                            searchQuery
+                        } else {
+                            fullSearchFieldValue.text
+                        }
+                        if (displayQuery.isNotEmpty()) {
                             IconButton(
                                 onClick = onClearQueryClick,
                                 modifier = Modifier.size(32.dp)
