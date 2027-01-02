@@ -28,6 +28,14 @@ interface TransitRouteDao {
     )
     suspend fun getRoutesByOperator(operatorCode: String): List<TransitRouteEntity>
 
+    @Query(
+        """
+        SELECT * FROM transit_route
+        ORDER BY sort_key ASC, operator_code ASC, bound ASC, service_type ASC
+        """
+    )
+    fun observeAll(): Flow<List<TransitRouteEntity>>
+
     @Query("SELECT * FROM transit_route WHERE mode = :mode ORDER BY sort_key ASC, operator_code ASC")
     fun observeByMode(mode: String): Flow<List<TransitRouteEntity>>
 

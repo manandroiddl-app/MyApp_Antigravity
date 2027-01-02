@@ -106,6 +106,10 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/main/java/com/example/lifeapp/feature/transit/data/sync/util/TransitConnectivityChecker.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/ui/TransitViewModel.kt`
   - `app/src/main/java/com/example/lifeapp/feature/transit/ui/TransitScreen.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/ui/TransitUiStyle.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/ui/TransitRouteFilter.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/ui/RouteSearchContent.kt`
+  - `app/src/main/java/com/example/lifeapp/feature/transit/ui/BookmarkEtaContent.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/util/TransitKeyUtilsTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/util/CsvParserTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/sync/TransitSyncConfigTest.kt`
@@ -121,3 +125,4 @@ You are the **Transit Sub-Agent** for the `MyApp` Android revamp.
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/gmb/GmbJsonParsingTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/kmb/KmbJsonParsingTest.kt`
   - `app/src/test/java/com/example/lifeapp/feature/transit/data/remote/nlb/NlbJsonParsingTest.kt`
+  - `app/src/test/java/com/example/lifeapp/feature/transit/ui/TransitRouteFilterTest.kt`

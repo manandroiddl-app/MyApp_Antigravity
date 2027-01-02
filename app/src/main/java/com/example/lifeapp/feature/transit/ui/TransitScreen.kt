@@ -7,16 +7,22 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.lifeapp.core.theme.BackgroundLight
+import com.example.lifeapp.core.theme.PrimaryDarkBlue
 import com.example.lifeapp.core.theme.TextGray
 import com.example.lifeapp.core.theme.WarningRed
 import com.example.lifeapp.core.ui.StandardScreenUiConfig
@@ -38,6 +44,7 @@ fun TransitScreen(
     onUiConfigChange: (StandardScreenUiConfig) -> Unit
 ) {
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -92,10 +99,60 @@ fun TransitScreen(
         }
     }
 
-    // Prototype scope: body content is intentionally blank while verifying Room DB loading.
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(BackgroundLight)
-    )
+    ) {
+        PrimaryTabRow(
+            selectedTabIndex = uiState.currentTab.ordinal,
+            containerColor = Color.White,
+            contentColor = PrimaryDarkBlue
+        ) {
+            TransitTab.entries.forEach { tab ->
+                val selected = uiState.currentTab == tab
+                Tab(
+                    selected = selected,
+                    onClick = { viewModel.selectTab(tab) },
+                    selectedContentColor = PrimaryDarkBlue,
+                    unselectedContentColor = TextGray,
+                    text = {
+                        Text(
+                            text = tab.label,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                )
+            }
+        }
+
+        when (uiState.currentTab) {
+            TransitTab.SEARCH_ROUTE -> RouteSearchTabContent(
+                uiState = uiState,
+                onKeypadCharClick = viewModel::onKeypadCharClick,
+                onFullSearchQueryChange = viewModel::onFullSearchQueryChange,
+                onBackspaceClick = viewModel::onBackspaceClick,
+                onClearQueryClick = viewModel::onClearQueryClick,
+                onSearchModeSelect = viewModel::setSearchMode,
+                onOperatorSelect = viewModel::selectOperator,
+                onRouteClick = { route ->
+                    // Placeholder until Route Detail & Live ETA phase is implemented.
+                    val operatorName = TransitUiStyle.resolveOperatorDisplayName(
+                        operatorCode = route.operatorCode,
+                        dbNameTc = uiState.operatorsByCode[route.operatorCode]?.nameTc
+                    )
+                    val label = TransitUiStyle.resolveRouteDisplayLabel(route, operatorName)
+                    Toast.makeText(
+                        context,
+                        "$label（${route.origTc} → ${route.destTc}）— 車站詳情開發中",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            )
+            TransitTab.BOOKMARK_ETA -> BookmarkEtaTabContent(
+                bookmarks = uiState.bookmarks,
+                operatorsByCode = uiState.operatorsByCode
+            )
+        }
+    }
 }
