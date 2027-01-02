@@ -65,7 +65,7 @@ class TransitRouteFilterTest {
         val result = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "",
             mode = RouteSearchMode.WILDCARD
         )
@@ -81,7 +81,7 @@ class TransitRouteFilterTest {
         val after9 = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "9",
             mode = RouteSearchMode.WILDCARD
         )
@@ -93,7 +93,7 @@ class TransitRouteFilterTest {
         val after96 = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "96",
             mode = RouteSearchMode.WILDCARD
         )
@@ -107,7 +107,7 @@ class TransitRouteFilterTest {
         val emptyResult = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "",
             mode = RouteSearchMode.EXACT
         )
@@ -119,7 +119,7 @@ class TransitRouteFilterTest {
         val only9 = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "9",
             mode = RouteSearchMode.EXACT
         )
@@ -130,7 +130,7 @@ class TransitRouteFilterTest {
         val only96 = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "96",
             mode = RouteSearchMode.EXACT
         )
@@ -144,7 +144,7 @@ class TransitRouteFilterTest {
         val after9 = TransitRouteFilter.filter(
             allRoutes = routes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "9",
             mode = RouteSearchMode.EXACT
         )
@@ -157,7 +157,7 @@ class TransitRouteFilterTest {
         val byMtrLabel = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "東鐵綫",
             mode = RouteSearchMode.FULL
         )
@@ -168,7 +168,7 @@ class TransitRouteFilterTest {
         val byFerryOp = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "港九小輪",
             mode = RouteSearchMode.FULL
         )
@@ -177,7 +177,7 @@ class TransitRouteFilterTest {
         val bySunFerryOp = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "新渡輪",
             mode = RouteSearchMode.FULL
         )
@@ -186,7 +186,7 @@ class TransitRouteFilterTest {
         val byEnglishDest = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "quarry bay",
             mode = RouteSearchMode.FULL
         )
@@ -195,7 +195,7 @@ class TransitRouteFilterTest {
         val byEnglishDesc = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = null,
+            selectedOperatorCodes = emptySet(),
             rawQuery = "lok ma chau branch",
             mode = RouteSearchMode.FULL
         )
@@ -207,13 +207,102 @@ class TransitRouteFilterTest {
         val result = TransitRouteFilter.filter(
             allRoutes = sampleRoutes,
             operatorsByCode = operators,
-            selectedOperatorCode = "CTB",
+            selectedOperatorCodes = setOf("CTB"),
             rawQuery = "",
             mode = RouteSearchMode.WILDCARD
         )
         assertEquals(listOf("10"), result.filteredRoutes.map { it.routeNo })
         assertEquals(listOf('1', '0'), result.digitKeys)
         assertTrue(result.letterKeys.isEmpty())
+    }
+
+    @Test
+    fun wildcard_availableOperators_filtersToMatchingRoutesOnly() {
+        val result = TransitRouteFilter.filter(
+            allRoutes = sampleRoutes,
+            operatorsByCode = operators,
+            selectedOperatorCodes = emptySet(),
+            rawQuery = "9",
+            mode = RouteSearchMode.WILDCARD
+        )
+        assertEquals(setOf("KMB", "GMB"), result.availableOperatorCodes)
+
+        val after96 = TransitRouteFilter.filter(
+            allRoutes = sampleRoutes,
+            operatorsByCode = operators,
+            selectedOperatorCodes = emptySet(),
+            rawQuery = "96",
+            mode = RouteSearchMode.WILDCARD
+        )
+        assertEquals(setOf("KMB"), after96.availableOperatorCodes)
+    }
+
+    @Test
+    fun exact_availableOperators_usesPrefixMatchingAlignedWithKeypad() {
+        val routes = listOf(
+            route("KMB", "96"),
+            route("KMB", "968"),
+            route("CTB", "196"),
+            route("GMB", "91")
+        )
+        val after9 = TransitRouteFilter.filter(
+            allRoutes = routes,
+            operatorsByCode = operators,
+            selectedOperatorCodes = emptySet(),
+            rawQuery = "9",
+            mode = RouteSearchMode.EXACT
+        )
+        // Exact match has no routes for "9", yet prefix-matching keeps KMB and GMB available (and excludes CTB "196").
+        assertTrue(after9.filteredRoutes.isEmpty())
+        assertEquals(setOf("KMB", "GMB"), after9.availableOperatorCodes)
+    }
+
+    @Test
+    fun fullSearch_availableOperators_filtersToMatchingRoutesOnly() {
+        val byCentral = TransitRouteFilter.filter(
+            allRoutes = sampleRoutes,
+            operatorsByCode = operators,
+            selectedOperatorCodes = emptySet(),
+            rawQuery = "中環",
+            mode = RouteSearchMode.FULL
+        )
+        assertEquals(setOf("HKKF", "SUNFERRY"), byCentral.availableOperatorCodes)
+
+        val byCyberport = TransitRouteFilter.filter(
+            allRoutes = sampleRoutes,
+            operatorsByCode = operators,
+            selectedOperatorCodes = emptySet(),
+            rawQuery = "cyberport",
+            mode = RouteSearchMode.FULL
+        )
+        assertEquals(setOf("GMB"), byCyberport.availableOperatorCodes)
+    }
+
+    @Test
+    fun multiSelectOperator_filtersRoutesAndKeypad_whileKeepingAllMatchingOperatorsAvailable() {
+        val result = TransitRouteFilter.filter(
+            allRoutes = sampleRoutes,
+            operatorsByCode = operators,
+            selectedOperatorCodes = setOf("CTB", "GMB"),
+            rawQuery = "",
+            mode = RouteSearchMode.WILDCARD
+        )
+        assertEquals(listOf("10", "69"), result.filteredRoutes.map { it.routeNo })
+        assertEquals(listOf('1', '6', '9', '0'), result.digitKeys)
+        assertTrue(result.letterKeys.isEmpty())
+        assertEquals(setOf("KMB", "CTB", "GMB", "MTR", "HKKF", "SUNFERRY"), result.availableOperatorCodes)
+
+        val withQuery = TransitRouteFilter.filter(
+            allRoutes = sampleRoutes,
+            operatorsByCode = operators,
+            selectedOperatorCodes = setOf("CTB", "GMB"),
+            rawQuery = "9",
+            mode = RouteSearchMode.WILDCARD
+        )
+        // Routes are scoped to CTB + GMB -> only GMB 69 matches "9".
+        assertEquals(listOf("69"), withQuery.filteredRoutes.map { it.routeNo })
+        // availableOperatorCodes still reflects ALL operators matching "9" (KMB + GMB) so KMB can be added.
+        assertEquals(setOf("KMB", "GMB"), withQuery.availableOperatorCodes)
     }
 
     @Test

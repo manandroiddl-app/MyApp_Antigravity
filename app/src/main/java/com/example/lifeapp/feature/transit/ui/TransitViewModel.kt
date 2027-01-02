@@ -33,7 +33,8 @@ data class TransitUiState(
     val currentTab: TransitTab = TransitTab.SEARCH_ROUTE,
     val searchQuery: String = "",
     val searchMode: RouteSearchMode = RouteSearchMode.WILDCARD,
-    val selectedOperatorCode: String? = null,
+    val selectedOperatorCodes: Set<String> = emptySet(),
+    val availableOperatorCodes: Set<String> = emptySet(),
     val operators: List<TransitOperatorEntity> = emptyList(),
     val operatorsByCode: Map<String, TransitOperatorEntity> = emptyMap(),
     val isLoadingRoutes: Boolean = true,
@@ -48,7 +49,7 @@ data class TransitUiState(
 private data class ComputedSearchState(
     val searchQuery: String,
     val searchMode: RouteSearchMode,
-    val selectedOperatorCode: String?,
+    val selectedOperatorCodes: Set<String>,
     val operators: List<TransitOperatorEntity>,
     val operatorsByCode: Map<String, TransitOperatorEntity>,
     val hasAnyRoutesInDb: Boolean,
@@ -69,27 +70,27 @@ class TransitViewModel @Inject constructor(
     private val currentTab = MutableStateFlow(TransitTab.SEARCH_ROUTE)
     private val searchQuery = MutableStateFlow("")
     private val searchMode = MutableStateFlow(RouteSearchMode.WILDCARD)
-    private val selectedOperatorCode = MutableStateFlow<String?>(null)
+    private val selectedOperatorCodes = MutableStateFlow<Set<String>>(emptySet())
 
     private val computedSearchFlow = combine(
         routeDao.observeAll(),
         operatorDao.observeAll(),
-        selectedOperatorCode,
+        selectedOperatorCodes,
         searchQuery,
         searchMode
-    ) { allRoutes, operators, operatorCode, query, mode ->
+    ) { allRoutes, operators, operatorCodes, query, mode ->
         val operatorsByCode = operators.associateBy { it.operatorCode }
         val result = TransitRouteFilter.filter(
             allRoutes = allRoutes,
             operatorsByCode = operatorsByCode,
-            selectedOperatorCode = operatorCode,
+            selectedOperatorCodes = operatorCodes,
             rawQuery = query,
             mode = mode
         )
         ComputedSearchState(
             searchQuery = query,
             searchMode = mode,
-            selectedOperatorCode = operatorCode,
+            selectedOperatorCodes = operatorCodes,
             operators = operators,
             operatorsByCode = operatorsByCode,
             hasAnyRoutesInDb = allRoutes.isNotEmpty(),
@@ -106,7 +107,8 @@ class TransitViewModel @Inject constructor(
             currentTab = tab,
             searchQuery = computed.searchQuery,
             searchMode = computed.searchMode,
-            selectedOperatorCode = computed.selectedOperatorCode,
+            selectedOperatorCodes = computed.selectedOperatorCodes,
+            availableOperatorCodes = computed.result.availableOperatorCodes,
             operators = computed.operators,
             operatorsByCode = computed.operatorsByCode,
             isLoadingRoutes = false,
@@ -166,8 +168,14 @@ class TransitViewModel @Inject constructor(
         }
     }
 
-    fun selectOperator(operatorCode: String?) {
-        selectedOperatorCode.value = operatorCode
+    fun toggleOperator(operatorCode: String) {
+        selectedOperatorCodes.update { current ->
+            if (operatorCode in current) current - operatorCode else current + operatorCode
+        }
+    }
+
+    fun clearOperators() {
+        selectedOperatorCodes.value = emptySet()
     }
 
     fun triggerFullRefresh() {

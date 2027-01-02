@@ -143,10 +143,12 @@ object TransitUiStyle {
     fun routeLabelFontSize(operatorCode: String, label: String): TextUnit {
         return when {
             operatorCode.uppercase() in setOf("MTR", "HKKF", "SUNFERRY") ->
-                if (label.length >= 5) 14.sp else 16.sp
-            label.length <= 5 -> 18.sp
-            label.length == 6 -> 15.sp
-            else -> 13.sp
+                if (label.length >= 5) 16.sp else 19.sp
+            label.length <= 3 -> 26.sp
+            label.length == 4 -> 24.sp
+            label.length == 5 -> 21.sp
+            label.length == 6 -> 18.sp
+            else -> 15.sp
         }
     }
 }

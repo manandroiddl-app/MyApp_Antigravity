@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -89,7 +91,8 @@ fun RouteSearchTabContent(
     onBackspaceClick: () -> Unit,
     onClearQueryClick: () -> Unit,
     onSearchModeSelect: (RouteSearchMode) -> Unit,
-    onOperatorSelect: (String?) -> Unit,
+    onOperatorToggle: (String) -> Unit,
+    onClearOperators: () -> Unit,
     onRouteClick: (TransitRouteEntity) -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -109,7 +112,7 @@ fun RouteSearchTabContent(
         }
     }
 
-    LaunchedEffect(uiState.searchQuery, uiState.searchMode, uiState.selectedOperatorCode) {
+    LaunchedEffect(uiState.searchQuery, uiState.searchMode, uiState.selectedOperatorCodes) {
         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
             listState.scrollToItem(0)
         }
@@ -139,10 +142,10 @@ fun RouteSearchTabContent(
                     EmptySearchResultState(
                         query = uiState.searchQuery,
                         searchMode = uiState.searchMode,
-                        hasOperatorFilter = uiState.selectedOperatorCode != null,
+                        hasOperatorFilter = uiState.selectedOperatorCodes.isNotEmpty(),
                         onSwitchToWildcard = { onSearchModeSelect(RouteSearchMode.WILDCARD) },
                         onClearQuery = onClearQueryClick,
-                        onClearOperator = { onOperatorSelect(null) }
+                        onClearOperator = onClearOperators
                     )
                 }
                 else -> {
@@ -173,7 +176,7 @@ fun RouteSearchTabContent(
         RouteSearchControlPanel(
             searchQuery = uiState.searchQuery,
             searchMode = uiState.searchMode,
-            selectedOperatorCode = uiState.selectedOperatorCode,
+            selectedOperatorCodes = uiState.selectedOperatorCodes,
             operatorsByCode = uiState.operatorsByCode,
             digitKeys = uiState.digitKeys,
             letterKeys = uiState.letterKeys,
@@ -190,11 +193,10 @@ fun RouteSearchTabContent(
     if (showOperatorSheet) {
         OperatorFilterBottomSheet(
             operators = uiState.operators,
-            selectedOperatorCode = uiState.selectedOperatorCode,
-            onSelect = { code ->
-                onOperatorSelect(code)
-                showOperatorSheet = false
-            },
+            availableOperatorCodes = uiState.availableOperatorCodes,
+            selectedOperatorCodes = uiState.selectedOperatorCodes,
+            onToggle = onOperatorToggle,
+            onClearAll = onClearOperators,
             onDismiss = { showOperatorSheet = false }
         )
     }
@@ -233,7 +235,7 @@ internal fun RouteListItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.width(80.dp),
+                modifier = Modifier.width(92.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Text(
@@ -246,16 +248,29 @@ internal fun RouteListItem(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "${route.origTc} → ${route.destTc}",
-                color = TextDark,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(
                 modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "${route.origTc} →",
+                    color = TextDark,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = route.destTc,
+                    color = TextDark,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         // Line 2: Operator badge + optional GMB region badge + active route flag badges
@@ -341,7 +356,7 @@ internal fun TransitBadge(
 private fun RouteSearchControlPanel(
     searchQuery: String,
     searchMode: RouteSearchMode,
-    selectedOperatorCode: String?,
+    selectedOperatorCodes: Set<String>,
     operatorsByCode: Map<String, TransitOperatorEntity>,
     digitKeys: List<Char>,
     letterKeys: List<Char>,
@@ -369,11 +384,24 @@ private fun RouteSearchControlPanel(
         }
     }
 
-    val operatorPillLabel = if (selectedOperatorCode.isNullOrBlank()) {
-        "全部"
-    } else {
-        val style = TransitUiStyle.operatorMeta(selectedOperatorCode)
-        if (operatorsByCode.containsKey(selectedOperatorCode)) style.shortNameTc else selectedOperatorCode
+    val singleOperatorCode = selectedOperatorCodes.singleOrNull()
+    val operatorPillLabel = when {
+        selectedOperatorCodes.isEmpty() -> "全部"
+        singleOperatorCode != null -> {
+            val style = TransitUiStyle.operatorMeta(singleOperatorCode)
+            if (operatorsByCode.containsKey(singleOperatorCode)) style.shortNameTc else singleOperatorCode
+        }
+        else -> "已選 ${selectedOperatorCodes.size}"
+    }
+    val operatorPillContainerColor = when {
+        selectedOperatorCodes.isEmpty() -> Color.White
+        singleOperatorCode != null -> TransitUiStyle.operatorMeta(singleOperatorCode).containerColor
+        else -> PrimaryDarkBlue
+    }
+    val operatorPillContentColor = when {
+        selectedOperatorCodes.isEmpty() -> PrimaryDarkBlue
+        singleOperatorCode != null -> TransitUiStyle.operatorMeta(singleOperatorCode).contentColor
+        else -> Color.White
     }
 
     Surface(
@@ -541,23 +569,14 @@ private fun RouteSearchControlPanel(
                 Surface(
                     onClick = onOpenOperatorSheet,
                     shape = RoundedCornerShape(8.dp),
-                    color = if (selectedOperatorCode != null) {
-                        TransitUiStyle.operatorMeta(selectedOperatorCode).containerColor
-                    } else {
-                        Color.White
-                    },
-                    border = if (selectedOperatorCode == null) {
+                    color = operatorPillContainerColor,
+                    border = if (selectedOperatorCodes.isEmpty()) {
                         BorderStroke(1.dp, PrimaryBlue.copy(alpha = 0.25f))
                     } else {
                         null
                     },
                     modifier = Modifier.height(40.dp)
                 ) {
-                    val pillTextColor = if (selectedOperatorCode != null) {
-                        TransitUiStyle.operatorMeta(selectedOperatorCode).contentColor
-                    } else {
-                        PrimaryDarkBlue
-                    }
                     Row(
                         modifier = Modifier.padding(start = 8.dp, end = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -566,13 +585,13 @@ private fun RouteSearchControlPanel(
                             text = operatorPillLabel,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = pillTextColor,
+                            color = operatorPillContentColor,
                             maxLines = 1
                         )
                         Icon(
                             imageVector = Icons.Default.ArrowDropDown,
                             contentDescription = "篩選營辦商",
-                            tint = pillTextColor,
+                            tint = operatorPillContentColor,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -687,10 +706,16 @@ private fun KeypadCharButton(
 @Composable
 private fun OperatorFilterBottomSheet(
     operators: List<TransitOperatorEntity>,
-    selectedOperatorCode: String?,
-    onSelect: (String?) -> Unit,
+    availableOperatorCodes: Set<String>,
+    selectedOperatorCodes: Set<String>,
+    onToggle: (String) -> Unit,
+    onClearAll: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val displayedOperators = remember(operators, availableOperatorCodes, selectedOperatorCodes) {
+        operators.filter { it.operatorCode in availableOperatorCodes || it.operatorCode in selectedOperatorCodes }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color.White
@@ -700,25 +725,39 @@ private fun OperatorFilterBottomSheet(
                 .fillMaxWidth()
                 .padding(bottom = 24.dp, top = 4.dp)
         ) {
-            Text(
-                text = "選擇營辦商",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = PrimaryDarkBlue,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "選擇營辦商（可多選）",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryDarkBlue
+                )
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        text = "完成",
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryBlue
+                    )
+                }
+            }
             HorizontalDivider(color = OutlineVariantLight)
 
             ListItem(
                 headlineContent = {
                     Text(
                         text = "全部營辦商",
-                        fontWeight = if (selectedOperatorCode == null) FontWeight.Bold else FontWeight.Normal,
-                        color = if (selectedOperatorCode == null) PrimaryBlue else TextDark
+                        fontWeight = if (selectedOperatorCodes.isEmpty()) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selectedOperatorCodes.isEmpty()) PrimaryBlue else TextDark
                     )
                 },
                 trailingContent = {
-                    if (selectedOperatorCode == null) {
+                    if (selectedOperatorCodes.isEmpty()) {
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = null,
@@ -726,41 +765,67 @@ private fun OperatorFilterBottomSheet(
                         )
                     }
                 },
-                modifier = Modifier.clickable { onSelect(null) }
+                modifier = Modifier.clickable { onClearAll() }
             )
 
-            operators.forEach { operator ->
-                val isSelected = selectedOperatorCode == operator.operatorCode
-                val style = TransitUiStyle.operatorMeta(operator.operatorCode)
-                ListItem(
-                    leadingContent = {
-                        TransitBadge(
-                            text = operator.operatorCode,
-                            containerColor = style.containerColor,
-                            contentColor = style.contentColor
-                        )
-                    },
-                    headlineContent = {
-                        Text(
-                            text = TransitUiStyle.resolveOperatorDisplayName(
-                                operatorCode = operator.operatorCode,
-                                dbNameTc = operator.nameTc
-                            ),
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isSelected) PrimaryBlue else TextDark
-                        )
-                    },
-                    trailingContent = {
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                tint = PrimaryBlue
-                            )
-                        }
-                    },
-                    modifier = Modifier.clickable { onSelect(operator.operatorCode) }
+            if (displayedOperators.isEmpty()) {
+                Text(
+                    text = "目前搜尋條件下無符合的營辦商",
+                    fontSize = 14.sp,
+                    color = TextGray,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 20.dp),
+                    textAlign = TextAlign.Center
                 )
+            } else {
+                displayedOperators.forEach { operator ->
+                    val isSelected = operator.operatorCode in selectedOperatorCodes
+                    val isUnavailable = isSelected && operator.operatorCode !in availableOperatorCodes
+                    val style = TransitUiStyle.operatorMeta(operator.operatorCode)
+                    ListItem(
+                        leadingContent = {
+                            TransitBadge(
+                                text = operator.operatorCode,
+                                containerColor = style.containerColor,
+                                contentColor = style.contentColor,
+                                modifier = if (isUnavailable) Modifier.alpha(0.55f) else Modifier
+                            )
+                        },
+                        headlineContent = {
+                            Text(
+                                text = TransitUiStyle.resolveOperatorDisplayName(
+                                    operatorCode = operator.operatorCode,
+                                    dbNameTc = operator.nameTc
+                                ),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = when {
+                                    isUnavailable -> TextGray
+                                    isSelected -> PrimaryBlue
+                                    else -> TextDark
+                                }
+                            )
+                        },
+                        supportingContent = if (isUnavailable) {
+                            {
+                                Text(
+                                    text = "(無符合路線)",
+                                    fontSize = 12.sp,
+                                    color = TextGray
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        trailingContent = {
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = null
+                            )
+                        },
+                        modifier = Modifier.clickable { onToggle(operator.operatorCode) }
+                    )
+                }
             }
         }
     }

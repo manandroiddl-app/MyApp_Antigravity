@@ -13,7 +13,8 @@ data class RouteSearchResult(
     val filteredRoutes: List<TransitRouteEntity>,
     val digitKeys: List<Char>,
     val letterKeys: List<Char>,
-    val otherKeys: List<Char>
+    val otherKeys: List<Char>,
+    val availableOperatorCodes: Set<String>
 )
 
 object TransitRouteFilter {
@@ -22,18 +23,35 @@ object TransitRouteFilter {
     fun filter(
         allRoutes: List<TransitRouteEntity>,
         operatorsByCode: Map<String, TransitOperatorEntity>,
-        selectedOperatorCode: String?,
+        selectedOperatorCodes: Set<String>,
         rawQuery: String,
         mode: RouteSearchMode
     ): RouteSearchResult {
-        val scopedRoutes = if (selectedOperatorCode.isNullOrBlank()) {
-            allRoutes
-        } else {
-            allRoutes.filter { it.operatorCode == selectedOperatorCode }
-        }
-
         val trimmed = rawQuery.trim()
         val queryUpper = trimmed.uppercase()
+        val needleLower = trimmed.lowercase()
+
+        val queryMatchedForOperators = if (trimmed.isEmpty()) {
+            allRoutes
+        } else {
+            when (mode) {
+                RouteSearchMode.WILDCARD ->
+                    allRoutes.filter { it.searchKey.contains(queryUpper) }
+                RouteSearchMode.EXACT ->
+                    allRoutes.filter { it.searchKey.startsWith(queryUpper) }
+                RouteSearchMode.FULL ->
+                    allRoutes.filter { route ->
+                        matchesFullSearch(route, operatorsByCode, needleLower)
+                    }
+            }
+        }
+        val availableOperatorCodes = queryMatchedForOperators.mapTo(mutableSetOf()) { it.operatorCode }
+
+        val scopedRoutes = if (selectedOperatorCodes.isEmpty()) {
+            allRoutes
+        } else {
+            allRoutes.filter { it.operatorCode in selectedOperatorCodes }
+        }
 
         val filtered = if (trimmed.isEmpty()) {
             scopedRoutes
@@ -43,12 +61,10 @@ object TransitRouteFilter {
                     scopedRoutes.filter { it.searchKey.contains(queryUpper) }
                 RouteSearchMode.EXACT ->
                     scopedRoutes.filter { it.searchKey == queryUpper }
-                RouteSearchMode.FULL -> {
-                    val needle = trimmed.lowercase()
+                RouteSearchMode.FULL ->
                     scopedRoutes.filter { route ->
-                        matchesFullSearch(route, operatorsByCode, needle)
+                        matchesFullSearch(route, operatorsByCode, needleLower)
                     }
-                }
             }
         }
 
@@ -57,7 +73,8 @@ object TransitRouteFilter {
                 filteredRoutes = filtered,
                 digitKeys = emptyList(),
                 letterKeys = emptyList(),
-                otherKeys = emptyList()
+                otherKeys = emptyList(),
+                availableOperatorCodes = availableOperatorCodes
             )
         }
 
@@ -66,7 +83,8 @@ object TransitRouteFilter {
             filteredRoutes = filtered,
             digitKeys = DIGIT_ORDER.filter { it in availableChars },
             letterKeys = availableChars.filter { it in 'A'..'Z' }.sorted(),
-            otherKeys = availableChars.filter { !it.isDigit() && it !in 'A'..'Z' }.sorted()
+            otherKeys = availableChars.filter { !it.isDigit() && it !in 'A'..'Z' }.sorted(),
+            availableOperatorCodes = availableOperatorCodes
         )
     }
 
